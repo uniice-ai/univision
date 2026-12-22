@@ -70,6 +70,11 @@ constexpr int kBlock = 16;
 
 cv::Mat MakeFrame(cv::Size size, int level, int sequence) {
   cv::Mat frame(size, CV_8UC3, cv::Scalar::all(level));
+  // 平移固定纹理，避开顶部序号。整帧平均亮度仍用于区分重启前后的画面。
+  cv::RNG rng(42);
+  const int x = (sequence * 4) % (size.width - 192);
+  auto patch = frame(cv::Rect(x, size.height - 192, 192, 192));
+  rng.fill(patch, cv::RNG::UNIFORM, 0, 256);
   for (int bit = 0; bit < kBits; ++bit) {
     auto block = frame(cv::Rect(bit * kBlock, 0, kBlock, kBlock));
     block.setTo(cv::Scalar::all((sequence >> bit) & 1 ? 240 : 16));
@@ -148,6 +153,7 @@ void VerifyTiming(const std::string& url, const std::string& transport,
 
   // 取两个完整 GOP，核对关键帧间隔、帧率和逐帧 PTS。
   int keyframes = 0;
+  uint64_t payload_bytes = 0;
   int frames = 0;
   int64_t first = 0;
   int64_t previous = 0;
@@ -160,6 +166,9 @@ void VerifyTiming(const std::string& url, const std::string& transport,
       ++keyframes;
     }
     if (keyframes == 0) continue;
+    // 左闭右开，第三个关键帧只给出时间终点，不计入前两个 GOP 的负载。
+    ASSERT_GT(packet->size, 0);
+    if (keyframes < 3) payload_bytes += static_cast<uint64_t>(packet->size);
     ASSERT_NE(packet->pts, AV_NOPTS_VALUE);
     if (frames == 0) {
       first = packet->pts;
@@ -171,11 +180,16 @@ void VerifyTiming(const std::string& url, const std::string& transport,
   }
   ASSERT_EQ(keyframes, 3);
   const double seconds = (previous - first) * av_q2d(stream->time_base);
+  ASSERT_GT(seconds, 0.0);
+  ASSERT_GT(payload_bytes, 0u);
+  const double kbps = payload_bytes * 8.0 / (seconds * 1000.0);
   const double fps = (frames - 1) / seconds;
   std::cout << (hevc ? "HEVC " : "H264 ") << size << " transport=" << transport
             << " GOP=" << gop
             << " frames=" << frames
-            << " pts_span_s=" << seconds << " fps=" << fps << std::endl;
+            << " pts_span_s=" << seconds << " fps=" << fps
+            << " payload_bytes=" << payload_bytes << " video_kbps=" << kbps
+            << std::endl;
   EXPECT_NEAR(fps, 15.0, 1.0);
 }
 
