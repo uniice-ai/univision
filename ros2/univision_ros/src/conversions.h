@@ -4,11 +4,13 @@
 #include <charconv>
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include <opencv2/imgproc.hpp>
 #include <univision_msgs/msg/boxes.hpp>
 #include <univision_msgs/msg/event_trigger.hpp>
 #include <univision_msgs/msg/frame.hpp>
+#include <univision_msgs/msg/track_state_array.hpp>
 
 #include "univision/analytics/analytics.h"
 
@@ -81,10 +83,8 @@ Pose& Center(Pose& pose, long) {
   return pose;
 }
 
-inline void Append(Array* array, const core::Detection& box,
-                   const std::string& id = {}) {
-  auto& det = array->detections.emplace_back();
-  det.header = array->header;
+inline void SetDetection(vision_msgs::msg::Detection2D& det,
+                         const core::Detection& box, const std::string& id) {
   det.id = id;
   Center(det.bbox.center, 0).x = box.x + box.width / 2;
   Center(det.bbox.center, 0).y = box.y + box.height / 2;
@@ -93,6 +93,53 @@ inline void Append(Array* array, const core::Detection& box,
   auto& label = det.results.emplace_back().hypothesis;
   label.class_id = std::to_string(box.class_id);
   label.score = box.score;
+}
+
+inline void Append(Array* array, const core::Detection& box,
+                   const std::string& id = {}) {
+  auto& det = array->detections.emplace_back();
+  det.header = array->header;
+  SetDetection(det, box, id);
+}
+
+inline univision_msgs::msg::TrackPath ToPath(const analytics::Track& track) {
+  univision_msgs::msg::TrackPath path;
+  path.track_id = track.id;
+  path.xy.reserve(track.trajectory.size() * 2);
+  for (const auto& point : track.trajectory) {
+    path.xy.push_back(point.x);
+    path.xy.push_back(point.y);
+  }
+  return path;
+}
+
+// 独立状态话题保留丢失和移除记录，不向当前观测话题注入旧坐标。
+inline univision_msgs::msg::TrackStateArray ToStates(
+    const Boxes& input, const std::vector<analytics::Track>& tracks) {
+  using State = univision_msgs::msg::TrackState;
+  univision_msgs::msg::TrackStateArray result;
+  result.header = input.boxes.header;
+  result.key = input.key;
+  result.tracks.reserve(tracks.size());
+  for (const auto& track : tracks) {
+    auto& state = result.tracks.emplace_back();
+    state.path = ToPath(track);
+    state.duration_ns = track.duration_ns;
+    SetDetection(state.last_detection, track.box, std::to_string(track.id));
+    switch (track.state) {
+      case analytics::State::kActive:
+        state.state = State::ACTIVE;
+        state.last_detection.header = result.header;
+        break;
+      case analytics::State::kLost:
+        state.state = State::LOST;
+        break;
+      case analytics::State::kRemoved:
+        state.state = State::REMOVED;
+        break;
+    }
+  }
+  return result;
 }
 
 template <typename T>

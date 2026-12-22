@@ -19,6 +19,7 @@ ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=comp
 | image_annotated/compressed | sensor_msgs/CompressedImage，JPEG | Best Effort 2 |
 | camera_info | sensor_msgs/CameraInfo | Best Effort 2 |
 | detections、tracks | vision_msgs/Detection2DArray | Best Effort 5 |
+| tracks/state | univision_msgs/TrackStateArray | Best Effort 5 |
 | /univision/event/trigger | univision_msgs/EventTrigger | Reliable 50 |
 | /diagnostics | diagnostic_msgs/DiagnosticArray | Reliable 10 |
 
@@ -177,3 +178,13 @@ FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/test/ros2/heartbeat_200ms.xml" python3 test
 ```
 
 每组依次发送四条消息。receive_ms 为从测试端发布到收到事件节点转发结果的耗时。ack_ms 为检测到上游发布者全部已确认的耗时，轮询间隔最多约 10 毫秒，调度另计。每条都要求在六秒测试期限内满足两项检查并匹配完整事件 ID。详见[测量记录](../docs/validation.md)和[确认时序笔记](../docs/notes/ros2/reliable-ack.md)。
+
+### 轨迹状态与持续时间
+
+重新构建 univision_msgs 和 univision_ros 后，可订阅 `tracks/state`。原 `tracks` 话题仍只包含当前有效检测。Launch 和 tracking_node 的 `max_missing` 均按输入序号计帧，默认 30，设为 0 表示无匹配即移除。
+
+- 使用 `key.camera_id`、`key.session_id` 和 `path.track_id` 共同标识轨迹。每个新会话可重新从 1 编号。path.xy 按 x、y 交替保存最多 64 个原图中心点。
+- ACTIVE 为当前观测，LOST 为临时丢失，REMOVED 在超限帧生成一次。后两种状态的 last_detection 表示最近一次有效观测，Header 为空，不可用于当前帧定位。Best Effort 订阅者可能错过单帧移除消息。
+- duration_ns 为从首次到末次真实观测的纳秒差值。失踪期间不延长，恢复后包含中间的时间差。
+
+在已加载工作区的 Humble 测试容器中执行 `python3 test/ros2/track_state.py`，逐帧对照新旧话题。

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -76,7 +77,8 @@ class TrackingNode final : public rclcpp::Node {
  public:
   explicit TrackingNode(const Options& options)
       : Node("tracking_node", options),
-        engine_(declare_parameter<std::string>("rules", "events: []")) {
+        engine_(declare_parameter<std::string>("rules", "events: []"), MissingLimit()) {
+    states_ = create_publisher<univision_msgs::msg::TrackStateArray>("tracks/state", kResults);
     tracks_ = create_publisher<Array>("tracks", kResults);
     keyed_ = create_publisher<Boxes>("internal/tracks", kResults);
     events_ = MakeEventOutbox(*this, "internal/events");
@@ -85,6 +87,14 @@ class TrackingNode final : public rclcpp::Node {
   }
 
  private:
+  uint32_t MissingLimit() {
+    const auto value = declare_parameter<int64_t>("max_missing", 30);
+    if (value < 0 || value > std::numeric_limits<uint32_t>::max()) {
+      throw std::invalid_argument("invalid max_missing");
+    }
+    return static_cast<uint32_t>(value);
+  }
+
   void Process(const Boxes& input) {
     // 1. 拒绝损坏的整批输入，以免把解码错误误判为目标消失。
     std::vector<core::Detection> boxes;
@@ -103,16 +113,14 @@ class TrackingNode final : public rclcpp::Node {
     for (const auto& track : result.tracks) {
       if (track.state == analytics::State::kActive) {
         Append(&out.boxes, track.box, std::to_string(track.id));
-        auto& path = out.paths.emplace_back();
-        path.track_id = track.id;
-        for (const auto& point : track.trajectory) {
-          path.xy.push_back(point.x);
-          path.xy.push_back(point.y);
-        }
+        out.paths.push_back(ToPath(track));
       }
     }
     tracks_->publish(out.boxes);
     keyed_->publish(out);
+    if (states_->get_subscription_count() || states_->get_intra_process_subscription_count()) {
+      states_->publish(ToStates(input, result.tracks));
+    }
     for (const auto& event : result.events) {
       Trigger msg;
       msg.header = out.boxes.header;
@@ -135,6 +143,7 @@ class TrackingNode final : public rclcpp::Node {
 
   analytics::Engine engine_;
   Publisher<Array> tracks_;
+  Publisher<univision_msgs::msg::TrackStateArray> states_;
   Publisher<Boxes> keyed_;
   std::unique_ptr<EventOutbox> events_;
   Subscription<Boxes> input_;
