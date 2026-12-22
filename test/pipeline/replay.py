@@ -47,7 +47,7 @@ def check_events(lines, cameras, sequence, timestamp_ns):
         raise RuntimeError(f'expected three unique tracks per camera: {tracks}')
 
 
-def verify(binary, root, backend):
+def verify(binary, root, backend, cuda="OFF"):
     """每路使用同一序号，预期产生互不干扰的轨迹和图片。"""
     model = 'yolov8n.engine' if backend == 'tensorrt' else 'yolov8n.onnx'
     header = 'logging: {level: debug, file: {enabled: false}}\nchannels:\n'
@@ -74,7 +74,7 @@ def verify(binary, root, backend):
     invalid = second.replace("name: person",
                             "name: person\n          trigger: {consecutive_frame: 3}")
     run(binary, header + first + invalid, False)
-    for setting in ("score_threshold: -0.1", "iou_threshold: 1.1",
+    for setting in ("preprocess: invalid", "preprocess: []", "score_threshold: -0.1", "iou_threshold: 1.1",
                     "score_threshold: wrong", "max_missing: -1", "max_missing: invalid"):
         run(binary, header + first + "    " + setting + "\n", False)
     run(binary, header + first + second.replace(model, 'missing.onnx'), False)
@@ -95,6 +95,16 @@ def verify(binary, root, backend):
     image = Path('7.jpg').read_bytes()
     if not image or image != Path('8.jpg').read_bytes():
         raise RuntimeError('rendering mismatch')
+
+    # 同一引擎的两路预处理独立选择，插值舍入可能导致画面像素差异。
+    cpu = first + "    preprocess: cpu\n"
+    gpu = second + "    preprocess: cuda\n"
+    enabled = cuda.upper() in ("ON", "1", "TRUE", "YES")
+    mixed = run(binary, header + cpu + gpu, enabled)
+    if enabled and mixed.count("detections=5 tracks=4") != 2:
+        raise RuntimeError(mixed)
+    if not enabled:
+        run(binary, header + cpu, True)
 
     # 日志静默时仍须写出两路事件。使用非默认属性，检查类别映射和数值类型。
     event_header = 'event_output: {path: events.jsonl, capacity: 128}\n'

@@ -34,17 +34,24 @@ __device__ float Interpolate(float a, float b, float weight) {
   return a + weight * (b - a);
 }
 
+__device__ float Normalize(float value, float scale) {
+  return scale == 1.f / 255 ? value / 255.f : value * scale;
+}
+
 // 对齐 OpenCV 的半像素中心映射，边界复制，插值后先舍入到 RGB8 再归一化。
 __global__ void ResizeAndPack(const std::uint8_t* src, int cols, int rows,
                               int width, int height, int left, int top,
-                              int w, int h, float* dst) {
+                              int w, int h, TensorOptions options, float* dst) {
   const int x = blockIdx.x * blockDim.x + threadIdx.x;
   const int y = blockIdx.y * blockDim.y + threadIdx.y;
   if (x >= width || y >= height) return;
   const int area = width * height;
-  const int offset = y * width + x;
+  const int offset = (y * width + x) * (options.channels_first ? 1 : 3);
+  const int channel_stride = options.channels_first ? area : 1;
   if (x < left || x >= left + w || y < top || y >= top + h) {
-    for (int c = 0; c < 3; ++c) dst[c * area + offset] = 114.f / 255;
+    for (int c = 0; c < 3; ++c) {
+      dst[c * channel_stride + offset] = Normalize(options.fill, options.scale);
+    }
     return;
   }
 
@@ -59,14 +66,16 @@ __global__ void ResizeAndPack(const std::uint8_t* src, int cols, int rows,
   for (int c = 0; c < 3; ++c) {
     const float a = Interpolate(first[x0 * 3 + c], first[x1 * 3 + c], sx - x0);
     const float b = Interpolate(second[x0 * 3 + c], second[x1 * 3 + c], sx - x0);
-    dst[c * area + offset] = roundf(Interpolate(a, b, sy - y0)) / 255.f;
+    dst[c * channel_stride + offset] =
+        Normalize(roundf(Interpolate(a, b, sy - y0)), options.scale);
   }
 }
 
 }  // namespace
 
 void PrepareCuda(const std::uint8_t* rgb, std::size_t stride, int cols, int rows,
-                 int width, int height, Letterbox* output) {
+                 int width, int height, const TensorOptions& options,
+                 Letterbox* output) {
   // 1. 只传输有效行，排除采集驱动添加的填充字节。
   Workspace work;
   const std::size_t row_bytes = 3 * cols;
@@ -82,7 +91,7 @@ void PrepareCuda(const std::uint8_t* rgb, std::size_t stride, int cols, int rows
   const dim3 grid((width + 15) / 16, (height + 15) / 16);
   ResizeAndPack<<<grid, block, 0, work.stream>>>(
       work.source, cols, rows, width, height, output->left, output->top,
-      output->width, output->height, work.tensor);
+      output->width, output->height, options, work.tensor);
   Check(cudaGetLastError());
 
   // 3. 推理引擎目前只接收主机张量，完成回传后才能交接。

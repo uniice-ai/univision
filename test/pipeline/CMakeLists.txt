@@ -23,7 +23,7 @@ if(UNIVISION_TEST_REPLAY AND TARGET univision)
       file(MAKE_DIRECTORY "${workdir}")
       add_test(NAME replay_${backend}
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/replay.py"
-          $<TARGET_FILE:univision> "${PROJECT_SOURCE_DIR}" "${backend}")
+          $<TARGET_FILE:univision> "${PROJECT_SOURCE_DIR}" "${backend}" "${UNIVISION_WITH_CUDA}")
       set_tests_properties(replay_${backend} PROPERTIES TIMEOUT 100
         WORKING_DIRECTORY "${workdir}")
     endif()

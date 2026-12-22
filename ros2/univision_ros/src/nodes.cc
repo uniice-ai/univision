@@ -43,7 +43,9 @@ class DetectionNode final : public rclcpp::Node {
  public:
   explicit DetectionNode(const Options& options) : Node("detection_node", options) {
     auto status = detector_.Load(declare_parameter<std::string>("backend", "onnx"),
-                                 declare_parameter<std::string>("model", ""));
+                                 declare_parameter<std::string>("model", ""),
+                                 0.25f, 0.45f,
+                                 declare_parameter<std::string>("preprocess", "auto"));
     if (!status.ok()) throw std::runtime_error(status.message);
     detections_ = create_publisher<Array>("detections", kResults);
     keyed_ = create_publisher<Boxes>("internal/detections", kResults);
