@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# 只在权重缺失时下载，校验成功后才发布，保留用户已有文件。
+# 从 Ultralytics v8.3.0 资产下载，校验完成前不替换用户的权重。
 set -euo pipefail
 cd "$(dirname "$0")/../model"
-digest=f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36
+model=${1:-yolov8n}
+case "$model" in
+    yolov8n) digest=f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36 ;;
+    yolov8s) digest=1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a ;;
+    *) echo "Usage: bash univision_yolo/prepare.sh [yolov8n|yolov8s]" >&2; exit 2 ;;
+esac
 verify() {
     printf '%s  %s\n' "$digest" "$1" | sha256sum --check
 }
-if [[ -e yolov8n.pt ]]; then
-    verify yolov8n.pt
+if [[ -e "$model.pt" ]]; then
+    verify "$model.pt"
     exit
 fi
-temp=$(mktemp .yolov8n.XXXXXXXX)
+temp=$(mktemp ".$model.XXXXXXXX")
 trap 'rm -f "$temp"' EXIT
-curl -fL --retry 3 https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt -o "$temp"
+curl --proto '=https' --fail --location --retry 3 --connect-timeout 25 \
+    --speed-limit 1024 --speed-time 60 -o "$temp" \
+    "https://github.com/ultralytics/assets/releases/download/v8.3.0/$model.pt"
 verify "$temp"
-ln "$temp" yolov8n.pt
+ln "$temp" "$model.pt"
