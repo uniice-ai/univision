@@ -11,10 +11,13 @@
 #include <filesystem>
 #include <regex>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
 #include <spdlog/formatter.h>
+
+#include "univision/common/log/log_config.h"
 
 namespace uniice::vision::core {
 namespace {
@@ -50,7 +53,8 @@ RotatingSink::RotatingSink(const std::string& directory, const std::string& name
       name_(name),
       max_bytes_(max_bytes),
       max_files_(max_files) {
-  if (max_bytes == 0 || max_files == 0 || name.empty() ||
+  if (max_bytes == 0 || max_bytes > LogConfig::kMaxFileMiB * LogConfig::kMiB ||
+      max_files == 0 || max_files > LogConfig::kMaxFiles || name.empty() ||
       name.find_first_of("/\\") != std::string::npos ||
       name.find('\0') != std::string::npos || directory.empty() ||
       directory.find('\0') != std::string::npos) {
@@ -65,6 +69,18 @@ void RotatingSink::Rotate() {
   // 同一目录的创建和清理串行化，正常写入无需获取目录锁。
   ScopedFd dir{::open(directory_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
   if (dir.fd < 0 || ::flock(dir.fd, LOCK_EX) < 0) FileError("lock log directory");
+
+  // 先腾出一个名额，避免轮转期间出现第 21 个文件。若其余文件全被
+  // 占用，只能复用本实例持锁的文件。新实例则由日志器选择备用出口。
+  if (!ReserveSlot(dir.fd)) {
+    if (!file_) throw std::runtime_error("All log slots in use");
+    if (::ftruncate(::fileno(file_.get()), 0) < 0 ||
+        std::fseek(file_.get(), 0, SEEK_SET) != 0) {
+      FileError("recycle active log");
+    }
+    bytes_ = 0;
+    return;
+  }
 
   const auto prefix = name_ + "_" + Timestamp() + "_" +
                       std::to_string(::getpid()) + "_";
@@ -82,10 +98,9 @@ void RotatingSink::Rotate() {
   next.fd = -1;  // 文件描述符及独占锁由 FILE 持有直至轮转或销毁。
   file_.reset(stream);
   bytes_ = 0;
-  Prune(dir.fd);
 }
 
-void RotatingSink::Prune(int directory_fd) {
+bool RotatingSink::ReserveSlot(int directory_fd) {
   static const std::regex suffix(
       R"(_[0-9]{4}(-[0-9]{2}){5}_[0-9]+_[0-9]+\.log)");
   std::vector<std::pair<fs::file_time_type, std::string>> files;
@@ -98,11 +113,11 @@ void RotatingSink::Prune(int directory_fd) {
     }
     files.emplace_back(entry.last_write_time(), filename);
   }
-  if (files.size() <= max_files_) return;
+  if (files.size() < max_files_) return true;
   std::sort(files.begin(), files.end());
-  auto excess = files.size() - max_files_;
+  auto excess = files.size() - max_files_ + 1;
   for (const auto& item : files) {
-    // 活跃实例优先保留，即使活跃文件数暂时超过上限。
+    // 跳过其他实例正在使用的文件和无法确认归属的硬链接。
     const char* filename = item.second.c_str();
     ScopedFd candidate{::openat(directory_fd, filename,
                                 O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)};
@@ -118,13 +133,26 @@ void RotatingSink::Prune(int directory_fd) {
     if (::fstat(candidate.fd, &info) < 0) FileError("inspect historical log");
     if (!S_ISREG(info.st_mode) || info.st_nlink != 1) continue;
     if (::unlinkat(directory_fd, filename, 0) < 0) FileError("remove old log");
-    if (--excess == 0) break;
+    if (--excess == 0) return true;
   }
+  if (excess > 1) throw std::runtime_error("Too many locked log files");
+  return false;
 }
 
 void RotatingSink::sink_it_(const spdlog::details::log_msg& message) {
   spdlog::memory_buf_t buffer;
   formatter_->format(message, buffer);
+  if (buffer.size() > max_bytes_) {
+    constexpr std::string_view marker = " [truncated]\n";
+    const auto suffix = marker.substr(marker.size() - std::min(marker.size(), max_bytes_));
+    auto keep = max_bytes_ - suffix.size();
+    // 若切点在 UTF-8 多字节字符内部，回退至字符起点。
+    while (keep && (static_cast<unsigned char>(buffer.data()[keep]) & 0xc0) == 0x80) {
+      --keep;
+    }
+    buffer.resize(keep);
+    buffer.append(suffix.data(), suffix.data() + suffix.size());
+  }
   if (bytes_ && (bytes_ >= max_bytes_ || buffer.size() > max_bytes_ - bytes_)) {
     Rotate();
   }

@@ -8,6 +8,8 @@
 
 ### 调整
 
+- [日志配额](docs/design/DES-0002.md)改为最多 20 个文件，每个最多 10 MiB。旧配置的 max_size_mb 超过 10 时需要调整。
+
 - 按 [REQ-0004](docs/req/REQ-0004.md) 和 [DES-0004](docs/design/DES-0004.md) 统一源码、测试及产物布局。下游头文件前缀改为 `univision/common/`，发布入口改为 `bin/univision`。已在 amd64 容器验证。
 
 ### 新增

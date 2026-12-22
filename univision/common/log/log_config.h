@@ -11,6 +11,11 @@ enum class LogLevel { kTrace, kDebug, kInfo, kWarn, kError, kCritical };
 
 // 日志库只接受值对象，配置文件由应用层解析。
 struct LogConfig {
+  // 文件上限包含当前写入文件，大小按格式化后的字节计算。
+  static constexpr std::size_t kMaxFileMiB = 10;
+  static constexpr std::size_t kMaxFiles = 20;
+  static constexpr std::size_t kMiB = 1024 * 1024;
+
   std::string name = "univision";
   LogLevel level = LogLevel::kInfo;
   bool asynchronous = true;
@@ -22,8 +27,8 @@ struct LogConfig {
   bool file_enabled = true;
   std::string directory = "./logs";
   std::string fallback_directory = "./temp_logs";
-  std::size_t max_size_mb = 20;
-  std::size_t max_files = 10;
+  std::size_t max_size_mb = kMaxFileMiB;
+  std::size_t max_files = kMaxFiles;
   std::map<std::string, LogLevel, std::less<>> modules;
 
   bool IsValid() const;

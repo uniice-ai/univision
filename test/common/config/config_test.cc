@@ -29,6 +29,8 @@ TEST(LogConfigTest, RejectsInvalidInputAtomically) {
   for (const auto* yaml : {"{}", "logging: [", "logging: {queue_size: 0}",
                            "logging: {level: invalid}", "logging: {typo: true}",
                            "logging: {level: warn, level: info}",
+                           "logging: {file: {max_files: 21}}",
+                           "logging: {file: {max_size_mb: 11}}",
                            "logging: {file: {max_files: -1}}"}) {
     std::ofstream("invalid.yaml") << yaml;
     EXPECT_EQ(LoadLogConfig("invalid.yaml", config).code, ErrorCode::kInvalidConfig);

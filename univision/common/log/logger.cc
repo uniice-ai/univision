@@ -9,7 +9,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -21,7 +20,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 using Level = spdlog::level::level_enum;
-constexpr std::size_t kMiB = 1024 * 1024;
 
 bool ValidLevel(LogLevel level) {
   return level >= LogLevel::kTrace && level <= LogLevel::kCritical;
@@ -144,7 +142,7 @@ class LogImpl {
     if (path.empty()) return false;
     try {
       sinks.push_back(std::make_shared<RotatingSink>(
-          path, config.name, config.max_size_mb * kMiB, config.max_files));
+          path, config.name, config.max_size_mb * LogConfig::kMiB, config.max_files));
       return true;
     } catch (const std::exception&) {
       ++errors;
@@ -188,8 +186,9 @@ bool LogConfig::IsValid() const {
   return ValidName(name) && ValidLevel(level) && (console_enabled || file_enabled) &&
          queue_size > 0 && queue_size <= 1048576 && worker_threads > 0 &&
          worker_threads <= 64 && flush_interval_seconds > 0 &&
-         (!file_enabled || (!directory.empty() && max_size_mb && max_files &&
-                            max_size_mb <= std::numeric_limits<std::size_t>::max() / kMiB &&
+         max_size_mb > 0 && max_size_mb <= kMaxFileMiB &&
+         max_files > 0 && max_files <= kMaxFiles &&
+         (!file_enabled || (!directory.empty() &&
                             directory.find('\0') == std::string::npos &&
                             fallback_directory.find('\0') == std::string::npos)) &&
          std::all_of(modules.begin(), modules.end(), [](const auto& entry) {

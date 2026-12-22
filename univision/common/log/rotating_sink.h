@@ -11,7 +11,7 @@
 
 namespace uniice::vision::core {
 
-// 按格式化后的字节数轮转。单条超大日志独占一个文件，不拆分记录。
+// 按格式化后的字节数轮转。超长记录截断并标记，文件末尾保留换行。
 class RotatingSink final : public spdlog::sinks::base_sink<std::mutex> {
  public:
   RotatingSink(const std::string& directory, const std::string& name,
@@ -21,7 +21,7 @@ class RotatingSink final : public spdlog::sinks::base_sink<std::mutex> {
   void sink_it_(const spdlog::details::log_msg& message) override;
   void flush_() override;
   void Rotate();
-  void Prune(int directory_fd);
+  bool ReserveSlot(int directory_fd);
 
   const std::string directory_;
   const std::string name_;

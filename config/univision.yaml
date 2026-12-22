@@ -12,8 +12,8 @@ logging:
     enabled: true
     directory: ./logs
     fallback_directory: ./temp_logs
-    max_size_mb: 20
-    max_files: 10
+    max_size_mb: 10
+    max_files: 20
   modules:
     core: info
     camera: info

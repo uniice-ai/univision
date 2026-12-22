@@ -175,5 +175,64 @@ TEST_F(Logging, ConcurrentShutdownAndRestart) {
   EXPECT_NE(Contents().find("restarted"), std::string::npos);
 }
 
+TEST_F(Logging, DefaultsIncludeActiveFileAndBoundOversizedRecords) {
+  ASSERT_EQ(config.max_files, 20u);
+  ASSERT_EQ(config.max_size_mb, 10u);
+  const auto limit = 10u * 1024 * 1024;
+  // 1. 重启多次，每次保留当前文件和最近的历史记录。
+  for (int i = 0; i < 21; ++i) {
+    ASSERT_TRUE(Logger::Init(config));
+    LOG_INFO("session {}", i);
+    Logger::Shutdown();
+  }
+  // 2. 超长消息的时间、等级、结尾标记和换行也必须计入 10 MiB。
+  ASSERT_TRUE(Logger::Init(config));
+  LOG_INFO("{}", std::string(limit + 1, 'x'));
+  LOG_INFO("after truncation");
+  Logger::Shutdown();
+  int count = 0;
+  bool full = false;
+  for (const auto& entry : fs::directory_iterator(config.directory)) {
+    ++count;
+    EXPECT_LE(entry.file_size(), limit);
+    full |= entry.file_size() == limit;
+  }
+  EXPECT_TRUE(full);
+  EXPECT_EQ(count, 20);
+  const auto text = Contents();
+  EXPECT_NE(text.find(" [truncated]\n"), std::string::npos);
+  EXPECT_NE(text.find("after truncation"), std::string::npos);
+}
+
+TEST_F(Logging, RecyclesOnlyOwnFileWhenNoOtherSlotIsAvailable) {
+  config.max_files = 1;
+  config.max_size_mb = 1;
+  config.asynchronous = false;
+  ASSERT_TRUE(Logger::Init(config));
+  LOG_INFO("{}", std::string(1024 * 1024, 'x'));
+  LOG_INFO("last record");
+  Logger::Shutdown();
+  EXPECT_EQ(std::distance(fs::directory_iterator(config.directory),
+                          fs::directory_iterator()), 1);
+  EXPECT_NE(Contents().find("last record"), std::string::npos);
+  const auto path = fs::directory_iterator(config.directory)->path();
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  ASSERT_GE(fd, 0);
+  ASSERT_EQ(::flock(fd, LOCK_EX), 0);
+  ASSERT_TRUE(Logger::Init(config));
+  EXPECT_TRUE(Logger::GetStats().fallback_directory);
+  Logger::Shutdown();
+  ::close(fd);
+  EXPECT_NE(Contents().find("last record"), std::string::npos);
+}
+
+TEST_F(Logging, EnforcesCeilingsWithoutYaml) {
+  config.max_files = 21;
+  EXPECT_FALSE(Logger::Init(config));
+  config.max_files = 20;
+  config.max_size_mb = 11;
+  EXPECT_FALSE(Logger::Init(config));
+}
+
 }  // namespace
 }  // namespace uniice::vision::core
