@@ -1,0 +1,7 @@
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <publisher profile_name="ack_test" is_default_profile="true">
+    <times>
+      <heartbeatPeriod><sec>0</sec><nanosec>200000000</nanosec></heartbeatPeriod>
+    </times>
+  </publisher>
+</profiles>
