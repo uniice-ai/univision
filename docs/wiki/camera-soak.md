@@ -4,17 +4,21 @@
 
 ## 单路
 
-先确认设备授权、可用格式和占用时段。按 [CPU 构建步骤](../../README.md)开启 `UNIVISION_BUILD_TESTS`。以下是 1080p MJPEG 30 FPS 的 24 小时验收示例，需设备实际支持。仅映射已确认的设备，测试容器断网。先在仓库根创建日志目录，使用独立文件保留每轮统计。
+准备 [CPU 开发镜像](../../README.md)后，在仓库根目录运行[采集脚本](../../test/camera/soak.sh)。脚本只读挂载工作区，在断网临时容器内单独编译，先跑相机单测。每次报告写入 build/soak-模式.随机后缀.txt。
+
+以下命令只验证工具和模拟源，不映射设备。
 
 ```bash
-mkdir -p build
-docker run --rm --network none --name univision_test_cpu_amd64 \
-  --device /dev/video0 --group-add "$(stat -c %g /dev/video0)" \
-  -u "$(id -u):$(id -g)" -v "$PWD:/workspace:ro" \
-  univision:dev-cpu-amd64 deploy/univision/test/camera_soak \
-  /dev/video0 1920 1080 30 mjpeg 86400 >"build/soak-$(date +%s).txt"
+bash test/camera/soak.sh --check
 ```
 
+实际长测前需确认设备、带宽和占用时段。以下 1080p、30 FPS、MJPEG 示例会持续占用设备 24 小时，需设备支持相应格式。
+
+```bash
+bash test/camera/soak.sh /dev/video0 1920 1080 30 mjpeg 86400
+```
+
+参数依次为设备、宽、高、FPS、像素格式和秒数。格式可取 yuyv 或 mjpeg。工具要求驱动协商值与指定值一致。
 参数依次为设备、宽、高、FPS、像素格式和秒数。格式可取 yuyv 或 mjpeg。工具要求驱动协商值与指定值一致。不要在正在运行的测试中重建同一目录内的产物。
 
 ## 判读

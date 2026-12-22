@@ -92,6 +92,8 @@ Linux amd64 的 univision:ros2-amd64 容器断网运行。模拟 ICamera 交付�
 
 在 univision:dev-cpu-amd64 的无硬件 SDK 配置下，9 项 CTest 通过。模拟序列覆盖 32 位驱动序号回绕、缺帧、重连、不同相机、重复与乱序输入。以 /dev/null 验证无效设备报错退出。上述结果不覆盖[实体设备长测](wiki/camera-soak.md)。
 
+2026-12-22 在无设备映射的断网容器中执行 `bash test/camera/soak.sh --check`。隔离构建和相机 CTest 1/1 通过。按当前验证范围暂缓 24 小时实机长测，UV-010 保持待验收。
+
 ## A5 · 独立编码参数回归
 
 使用 `UNIVISION_TEST_ENCODERS=x264enc,h264_nvenc,hevc_nvenc bash test/pipeline/rtsp_restart.sh`，同一客户端与 MediaMTX 容器依次运行六组。720p 配置 1800 kbit/s、GOP 10、容量 2、重试 500 ms，1080p 通过原构造接口配置 GOP 15。三种编码器重启前后均解码到各三张序号递增的合成帧。每段按两个 GOP 测量，PTS 严格递增，14.9318–14.9854 FPS。
