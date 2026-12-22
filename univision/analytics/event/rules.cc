@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include <yaml-cpp/yaml.h>
@@ -16,6 +18,21 @@ namespace {
 
 void Require(bool ok, const char* message) {
   if (!ok) throw std::invalid_argument(message);
+}
+
+// 固定结构只允许已知字段。别名表由用户命名，仍需检查重名。
+void CheckKeys(const YAML::Node& node,
+               std::initializer_list<std::string_view> allowed = {}) {
+  Require(node.IsMap(), "expected event mapping");
+  std::set<std::string> seen;
+  for (const auto& entry : node) {
+    Require(entry.first.IsScalar(), "expected scalar event key");
+    const auto& key = entry.first.Scalar();
+    Require(!key.empty() && seen.insert(key).second, "empty or duplicate event key");
+    Require(allowed.size() == 0 ||
+                std::find(allowed.begin(), allowed.end(), key) != allowed.end(),
+            "unknown event key");
+  }
 }
 
 uint64_t Nanoseconds(const YAML::Node& ms) {
@@ -225,6 +242,7 @@ void AddCondition(const YAML::Node& root, const YAML::Node& item, Rule& rule) {
   Condition c;
   c.type = item["type"].as<std::string>();
   if (c.type == "class_filter") {
+    CheckKeys(item, {"type", "classes"});
     Require(item["classes"].IsSequence() && item["classes"].size(), "empty classes");
     for (auto label : item["classes"]) {
       const auto alias = root["classes"];
@@ -236,26 +254,36 @@ void AddCondition(const YAML::Node& root, const YAML::Node& item, Rule& rule) {
     return;
   }
   if (c.type == "confidence") {
+    CheckKeys(item, {"type", "minimum"});
     rule.score = item["minimum"].as<float>();
     Require(rule.score >= 0 && rule.score <= 1, "invalid confidence");
     return;
   }
   if (c.type == "object_count") {
+    CheckKeys(item, {"type", "minimum"});
     c.threshold = item["minimum"].as<uint32_t>();
     Require(c.threshold > 0, "invalid count");
   } else if (c.type == "region_enter" || c.type == "region_exit" ||
              c.type == "region_stay") {
     c.points = Points(root["regions"][item["region"].as<std::string>()], false);
-    if (c.type == "region_stay") c.threshold = Nanoseconds(item["duration_ms"]);
+    if (c.type == "region_stay") {
+      CheckKeys(item, {"type", "region", "duration_ms"});
+      c.threshold = Nanoseconds(item["duration_ms"]);
+    } else {
+      CheckKeys(item, {"type", "region"});
+    }
   } else if (c.type == "line_crossing") {
+    CheckKeys(item, {"type", "line", "direction"});
     c.points = Points(item["line"], true);
     c.direction = item["direction"] ? item["direction"].as<std::string>() : "both";
     Require(c.direction == "both" || c.direction == "positive" ||
             c.direction == "negative", "invalid direction");
     Require(rule.frames == 1, "crossing is instantaneous");
   } else if (c.type == "object_disappear") {
+    CheckKeys(item, {"type"});
     Require(rule.frames == 1, "disappearance is instantaneous");
   } else {
+    CheckKeys(item, {"type"});
     Require(c.type == "object_lost" || c.type == "object_appear", "unknown rule");
   }
   if (c.type != "object_count") rule.per_track = true;
@@ -270,10 +298,16 @@ uint8_t EventCode(const YAML::Node& node) {
 }
 
 std::vector<Rule> Parse(const YAML::Node& root) {
+  CheckKeys(root, {"sources", "classes", "regions", "events"});
+  for (const auto* key : {"sources", "classes", "regions"}) {
+    if (root[key]) CheckKeys(root[key]);
+  }
   Require(root["events"].IsSequence(), "expected events");
   std::vector<Rule> rules;
   std::set<uint64_t> ids;
   for (const auto& event : root["events"]) {
+    CheckKeys(event, {"id", "name", "enabled", "source", "event_type",
+                      "severity", "conditions", "trigger"});
     Rule rule;
     rule.id = event["id"].as<uint64_t>();
     Require(ids.insert(rule.id).second, "duplicate event id");
@@ -290,7 +324,7 @@ std::vector<Rule> Parse(const YAML::Node& root) {
     }
     const auto trigger = event["trigger"];
     if (trigger) {
-      Require(trigger.IsMap(), "invalid trigger");
+      CheckKeys(trigger, {"mode", "cooldown_ms", "consecutive_frames"});
       if (trigger["mode"]) Require(trigger["mode"].as<std::string>() == "rising_edge",
                                    "unsupported mode");
       if (trigger["cooldown_ms"]) rule.cooldown = Nanoseconds(trigger["cooldown_ms"]);
@@ -300,6 +334,7 @@ std::vector<Rule> Parse(const YAML::Node& root) {
       }
     }
     const auto conditions = event["conditions"];
+    CheckKeys(conditions, {"operator", "rules"});
     const auto op = conditions["operator"].as<std::string>();
     Require(op == "AND" || op == "OR", "invalid operator");
     rule.all = op == "AND";

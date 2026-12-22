@@ -117,3 +117,20 @@ channels:
 ```
 
 50 表示手动曝光 5 毫秒。gain 使用驱动单位，0 会写入设备。未设置的控制项保持设备状态。参数在打开和重连时应用，关闭时不主动还原。请勿在图片或视频输入中指定这两个字段。
+
+## 事件规则配置检查
+
+事件配置根节点仅接受 sources、classes、regions 和 events。单条事件可以使用 id、name、enabled、source、event_type、severity、conditions 和 trigger。条件组合由 operator 与 rules 组成。
+
+| 条件类型 | 除 type 外可用字段 |
+| --- | --- |
+| class_filter | classes |
+| confidence、object_count | minimum |
+| region_enter、region_exit | region |
+| region_stay | region、duration_ms |
+| line_crossing | line、direction |
+| object_appear、object_lost、object_disappear | 无 |
+
+trigger 只支持 mode、consecutive_frames、cooldown_ms。默认使用 rising_edge，确认帧数为 1，冷却为 0 毫秒。越线和消失为瞬时事件，确认帧数必须为 1。连续确认设为 3 时，持续满足四帧只在第三帧触发。冷却期间被抑制的上升沿不会在冷却结束后补发。
+
+升级时请检查字段拼写，删除重复键，并把自定义备注改为 YAML 注释。未知字段可能导致启动失败。禁用事件仍需唯一编号，内部触发和条件配置在启用时校验。
