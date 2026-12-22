@@ -1,10 +1,11 @@
-FROM debian:12.10-slim
-# 固定软件源快照，开发和运行镜像共享相同的 ABI。
-RUN rm -f /etc/apt/sources.list.d/debian.sources && \
-    echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20250401T000000Z/ bookworm main' > /etc/apt/sources.list && \
-    apt-get update && apt-get install -y --no-install-recommends \
-      build-essential cmake ninja-build gdb git libfmt-dev libspdlog-dev \
-      libyaml-cpp-dev libgtest-dev libbenchmark-dev && \
+FROM ubuntu:22.04@sha256:4f838adc7181d9039ac795a7d0aba05a9bd9ecd480d294483169c5def983b64d
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build gdb git ca-certificates curl python3 pkg-config \
+      libfmt-dev=8.1.1+ds1-2 libspdlog-dev=1:1.9.2+ds-0.2 \
+      libyaml-cpp-dev=0.7.0+dfsg-8build1 libgtest-dev=1.11.0-3 libbenchmark-dev \
+      libopencv-dev=4.5.4+dfsg-9ubuntu4 libgstreamer-plugins-base1.0-dev \
+      gstreamer1.0-plugins-ugly gstreamer1.0-plugins-good gstreamer1.0-rtsp && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 CMD ["bash"]

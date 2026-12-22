@@ -12,3 +12,7 @@
 **/.git
 **/.git/**
 **/version_info.cmake.tmp.*
+
+!build/sdk/ort.tgz
+!config/replay.yaml
+!config/camera.yaml

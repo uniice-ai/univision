@@ -1,13 +1,13 @@
 x-workspace: &workspace
   platform: linux/amd64
-  image: univision:dev
+  image: univision:dev-cpu-amd64
   volumes:
     - ..:/workspace
 
 services:
   dev:
     <<: *workspace
-    container_name: univision_dev
+    container_name: univision_dev_cpu_amd64
     build:
       context: ..
       dockerfile: docker/Dockerfile.dev
@@ -16,14 +16,14 @@ services:
 
   test:
     <<: *workspace
-    container_name: univision_test
+    container_name: univision_test_cpu_amd64
     profiles: [test]
     command: ["ctest", "--test-dir", "build", "--no-tests=error", "--output-on-failure"]
 
   release:
     platform: linux/amd64
-    image: univision:release
-    container_name: univision_release
+    image: univision:prod-cpu-amd64
+    container_name: univision_prod_cpu_amd64
     profiles: [release]
     build:
       context: ..
@@ -32,3 +32,10 @@ services:
         DEV_IMAGE: dev_image
       additional_contexts:
         dev_image: service:dev
+
+  media:
+    profiles: [stream]
+    image: bluenviron/mediamtx:1@sha256:59e43552f3be43695b70c19424dc2a42fcec18075f88d91561a24ac5d70a586c
+    container_name: univision_prod_mediamtx_amd64
+    ports:
+      - "127.0.0.1:8554:8554"
