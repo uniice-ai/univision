@@ -15,6 +15,32 @@ core::Detection Box(float x, float score = 0.9f) {
   return {x, 0, 10, 10, score, 0};
 }
 
+TEST(Tracker, CameraIsolationAndGapBoundary) {
+  auto left = MakeByteTracker(2);
+  auto right = MakeByteTracker(2);
+  ASSERT_TRUE(left->Update(Key(1), {Box(0)}).accepted);
+  ASSERT_TRUE(right->Update(Key(1, 1, 1), {Box(50)}).accepted);
+
+  // 1. 左路跳过两帧后恢复，右路超过上限时只发布一次移除。
+  const auto recovered = left->Update(Key(4), {Box(0)});
+  ASSERT_EQ(recovered.tracks.size(), 1u);
+  EXPECT_EQ(recovered.tracks[0].id, 1u);
+  EXPECT_EQ(recovered.tracks[0].duration_ns, 3000000u);
+  const auto expired = right->Update(Key(4, 1, 1), {});
+  ASSERT_EQ(expired.tracks.size(), 1u);
+  EXPECT_EQ(expired.tracks[0].state, State::kRemoved);
+  EXPECT_TRUE(right->Update(Key(5, 1, 1), {}).tracks.empty());
+
+  // 2. 右路重新建轨，左路切换会话后不能接收旧会话的迟到帧。
+  const auto fresh = right->Update(Key(6, 1, 1), {Box(50)});
+  ASSERT_EQ(fresh.tracks.size(), 1u);
+  EXPECT_EQ(fresh.tracks[0].id, 2u);
+  const auto restart = left->Update(Key(1, 2), {Box(10)});
+  ASSERT_EQ(restart.tracks.size(), 1u);
+  EXPECT_EQ(restart.tracks[0].trajectory.size(), 1u);
+  EXPECT_FALSE(left->Update(Key(5), {Box(0)}).accepted);
+}
+
 TEST(Tracker, CrossingAndOcclusion) {
   Engine engine;
   auto frame = engine.Update(Key(1), {Box(0), Box(16)});

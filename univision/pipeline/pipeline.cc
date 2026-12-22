@@ -35,7 +35,8 @@ class Channel {
  public:
   explicit Channel(const YAML::Node& node)
       : render_(ReadRenderOptions(node)),
-        engine_(node["rules"] ? YAML::Dump(node["rules"]) : "events: []") {
+        engine_(node["rules"] ? YAML::Dump(node["rules"]) : "events: []",
+                node["max_missing"] ? node["max_missing"].as<uint32_t>() : 30) {
     camera_.camera_id = node["id"].as<uint32_t>();
     camera_.fps = node["fps"].as<unsigned>(30);
     camera_.width = node["width"].as<unsigned>(640);

@@ -3,10 +3,10 @@
 #include <string>
 
 #define PRODUCT_VERSION_MAJOR 0
-#define PRODUCT_VERSION_MINOR 7
+#define PRODUCT_VERSION_MINOR 8
 #define PRODUCT_VERSION_PATCH 0
 // 候选版用 -rc，其他预发布可用 -alpha 或 -beta，正式版留空。
-#define PRODUCT_VERSION_SEMANTIC -alpha
+#define PRODUCT_VERSION_SEMANTIC -beta
 
 #define PRODUCT_STRINGIFY_IMPL(value) #value
 #define PRODUCT_STRINGIFY(value) PRODUCT_STRINGIFY_IMPL(value)

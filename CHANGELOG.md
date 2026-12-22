@@ -2,6 +2,18 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v0.8.0-beta] - 2026-12-22
+
+Add:
+1. 支持按通道设置 ByteTrack 的 max_missing，按帧序号差回收丢失轨迹。
+2. 增加双路同 ID、漏检边界、单次移除和旧会话迟到测试。
+
+Docs:
+1. 补充[跟踪参数和逐帧示例](docs/wiki/pipeline.md)。
+2. 记录[多目标跟踪与轨迹生命周期的验证结果和兼容限制](docs/releases/v0.8.0-beta.md)。
+
+---
+
 [v0.7.0-alpha] - 2026-12-22
 
 Add:

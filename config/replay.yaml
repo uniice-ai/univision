@@ -9,6 +9,7 @@ channels:
     fps: 30
     backend: onnx
     score_threshold: 0.25
+    max_missing: 30
     iou_threshold: 0.45
     model: model/yolov8n.onnx
     snapshot: build/annotated.jpg

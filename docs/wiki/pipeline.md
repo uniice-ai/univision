@@ -44,3 +44,7 @@ events:
 通道内的 `visualization` 支持 `enabled` 和 `renderer: opencv`。在 `draw` 下分别设置 bounding_box、class_name、confidence、track_id、trajectory、roi、event、fps、latency。后两项默认关闭，使回放截图可复现。通过 `style.font_scale` 和 `style.line_width` 调整文字和线宽。
 
 每 5 秒和退出时输出最近 512 个样本的 P50、P95、P99。延迟从本地收到帧开始，回放从解码完成开始，到处理和输出入队结束，不含网络传输。queue_evicted 记录队列淘汰，invalid_order 记录乱序。
+
+### 轨迹保留
+
+每路独立设置 `max_missing`，默认允许漏检 30 帧，设为 0 表示首次漏检立即移除。按帧序号差计算，队列淘汰的帧也计入。轨迹标识由相机、会话和 ID 共同确定。例见[双路隔离测试](../../test/analytics/analytics_test.cc)。上限为 2 时，第 1 帧建轨，第 4 帧重新观测可保留原 ID。若第 4 帧仍未观测到目标，则输出一次移除记录。
