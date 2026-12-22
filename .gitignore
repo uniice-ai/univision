@@ -5,3 +5,7 @@
 /temp_logs/
 /univision/version/version_info.cmake
 /univision/version/version_info.cmake.tmp.*
+
+/model/*.onnx
+/model/*.engine
+/model/*.pt
