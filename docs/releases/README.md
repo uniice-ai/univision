@@ -15,3 +15,4 @@
 | [v0.9.0-beta](v0.9.0-beta.md) | A9 | 事件触发与去重 | 功能预览 |
 | [v1.0.0-alpha](v1.0.0-alpha.md) | A10 | 多平台集成预览 | 早期预览 |
 | [v1.0.0-beta](v1.0.0-beta.md) | A10 | 多源回放、图像处理与 ROS 2 集成 | 功能预览 |
+| [v1.0.0-rc](v1.0.0-rc.md) | A10 | CPU、RTX 和 ROS 2 Humble 集成 | 候选版 |

@@ -1,4 +1,5 @@
 #include "conversions.h"
+#include "event_outbox.h"
 #include "frame_sync.h"
 
 #include <sys/resource.h>
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -75,15 +77,24 @@ class TrackingNode final : public rclcpp::Node {
  public:
   explicit TrackingNode(const Options& options)
       : Node("tracking_node", options),
-        engine_(declare_parameter<std::string>("rules", "events: []")) {
+        engine_(declare_parameter<std::string>("rules", "events: []"), MissingLimit()) {
+    states_ = create_publisher<univision_msgs::msg::TrackStateArray>("tracks/state", kResults);
     tracks_ = create_publisher<Array>("tracks", kResults);
     keyed_ = create_publisher<Boxes>("internal/tracks", kResults);
-    events_ = create_publisher<Trigger>("internal/events", kEvents);
+    events_ = MakeEventOutbox(*this, "internal/events");
     input_ = create_subscription<Boxes>("internal/detections", kResults,
         [this](const Boxes& input) { Process(input); });
   }
 
  private:
+  uint32_t MissingLimit() {
+    const auto value = declare_parameter<int64_t>("max_missing", 30);
+    if (value < 0 || value > std::numeric_limits<uint32_t>::max()) {
+      throw std::invalid_argument("invalid max_missing");
+    }
+    return static_cast<uint32_t>(value);
+  }
+
   void Process(const Boxes& input) {
     // 1. 拒绝损坏的整批输入，以免把解码错误误判为目标消失。
     std::vector<core::Detection> boxes;
@@ -102,16 +113,14 @@ class TrackingNode final : public rclcpp::Node {
     for (const auto& track : result.tracks) {
       if (track.state == analytics::State::kActive) {
         Append(&out.boxes, track.box, std::to_string(track.id));
-        auto& path = out.paths.emplace_back();
-        path.track_id = track.id;
-        for (const auto& point : track.trajectory) {
-          path.xy.push_back(point.x);
-          path.xy.push_back(point.y);
-        }
+        out.paths.push_back(ToPath(track));
       }
     }
     tracks_->publish(out.boxes);
     keyed_->publish(out);
+    if (states_->get_subscription_count() || states_->get_intra_process_subscription_count()) {
+      states_->publish(ToStates(input, result.tracks));
+    }
     for (const auto& event : result.events) {
       Trigger msg;
       msg.header = out.boxes.header;
@@ -128,21 +137,22 @@ class TrackingNode final : public rclcpp::Node {
         msg.class_names.push_back(event.class_name);
         msg.confidence = event.confidence;
       }
-      events_->publish(msg);
+      events_->Push(std::move(msg));
     }
   }
 
   analytics::Engine engine_;
   Publisher<Array> tracks_;
+  Publisher<univision_msgs::msg::TrackStateArray> states_;
   Publisher<Boxes> keyed_;
-  Publisher<Trigger> events_;
+  std::unique_ptr<EventOutbox> events_;
   Subscription<Boxes> input_;
 };
 
 class EventNode final : public rclcpp::Node {
  public:
   explicit EventNode(const Options& options) : Node("event_node", options) {
-    output_ = create_publisher<Trigger>("/univision/event/trigger", kEvents);
+    output_ = MakeEventOutbox(*this, "/univision/event/trigger");
     input_ = create_subscription<Trigger>("internal/events", kEvents,
         [this](const Trigger& event) {
           // 事件主键保留来源、会话、帧号和规则，计数事件不关联具体目标。
@@ -151,12 +161,12 @@ class EventNode final : public rclcpp::Node {
               + "/" + std::to_string(msg.key.sequence) + "/"
               + std::to_string(msg.key.timestamp_ns) + "/" + msg.rule_id + "/"
               + (msg.track_ids.empty() ? "0" : msg.track_ids.front());
-          output_->publish(msg);
+          output_->Push(std::move(msg));
         });
   }
 
  private:
-  Publisher<Trigger> output_;
+  std::unique_ptr<EventOutbox> output_;
   Subscription<Trigger> input_;
 };
 

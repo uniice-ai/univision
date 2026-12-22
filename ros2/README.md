@@ -11,7 +11,7 @@ source deploy/univision/ros2/setup.bash
 ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=component
 ```
 
-改为 `mode:=process` 启动独立进程。指定 `url:=rtsp://mediamtx:8554/front` 开启带框流。RTX 用 `-DUNIVISION_WITH_TENSORRT=ON` 构建，启动时传 `backend:=tensorrt` 和对应 engine 路径。每路独立指定 namespace、device、camera_id、frame_id，camera_info_url 指向标定文件。rules 参数为 YAML 字符串，默认空规则。也可单独运行 `ros2 run univision_ros camera_node --ros-args -r __ns:=/univision/front`。其余可执行文件为 detection_node、tracking_node、event_node、visualization_node、stream_node、diagnostics_node。
+改为 `mode:=process` 启动独立进程。指定 `url:=rtsp://media:8554/front` 开启带框流。RTX 用 `-DUNIVISION_WITH_TENSORRT=ON` 构建，启动时传 `backend:=tensorrt` 和对应 engine 路径。每路独立指定 namespace、device、camera_id、frame_id，camera_info_url 指向标定文件。rules 参数为 YAML 字符串，默认空规则。也可单独运行 `ros2 run univision_ros camera_node --ros-args -r __ns:=/univision/front`。其余可执行文件为 detection_node、tracking_node、event_node、visualization_node、stream_node、diagnostics_node。
 
 | 默认命名空间下的话题 | 类型 | QoS |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=comp
 | image_annotated/compressed | sensor_msgs/CompressedImage，JPEG | Best Effort 2 |
 | camera_info | sensor_msgs/CameraInfo | Best Effort 2 |
 | detections、tracks | vision_msgs/Detection2DArray | Best Effort 5 |
+| tracks/state | univision_msgs/TrackStateArray | Best Effort 5 |
 | /univision/event/trigger | univision_msgs/EventTrigger | Reliable 50 |
 | /diagnostics | diagnostic_msgs/DiagnosticArray | Reliable 10 |
 
@@ -154,3 +155,36 @@ camera_node:
     source_path: /workspace/dataset/images
     fps: 10
 ```
+
+### 设备曝光与增益
+
+在设备输入的启动命令后追加 `exposure_100us:=50 gain:=0`，表示切换手动曝光至 5 毫秒并写入零增益。两项均可单独省略，范围和步长依设备而定。组件和独立进程使用相同的启动参数。打开或重连设备时生效，关闭时不主动还原。文件回放不接受这两项参数。
+
+### 事件交付边界
+
+跟踪节点的 `internal/events` 和事件节点的 `/univision/event/trigger` 各自使用容量 128 条的内存队列。话题 QoS 保持 Reliable、深度 50。两者的容量分别约束应用待发布事件和中间件消息历史。
+
+- 没有匹配的订阅者或发布抛出异常时，工作线程每 100 毫秒重试队首。每段从入队开始最多等待 5 秒再放弃下一次尝试。先到的事件可能延迟后续事件。
+- 队列满时拒绝新事件。日志中 `rejected` 表示入队拒绝，`expired` 表示超过重试窗口，`shutdown pending` 表示关闭时尚未提交。拒绝和过期按累计数量限频报告。
+- 只要有一个匹配的订阅者且发布调用成功，消息即出队。后加入的订阅者没有独立补发记录。事件 ID 保留原始帧时间，业务端可据此判断时效和去重。重启后需要恢复事件的场景仍需持久化与业务确认。
+
+### 区分 DDS 确认和事件收包
+
+在断网的 Humble 测试容器内，加载工作区 setup.bash 后从项目根运行。默认组不设置自定义 Fast DDS 配置。第二组仅对本条命令及其子进程生效。
+
+```bash
+python3 test/ros2/event_ack.py
+FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/test/ros2/heartbeat_200ms.xml" python3 test/ros2/event_ack.py
+```
+
+每组依次发送四条消息。receive_ms 为从测试端发布到收到事件节点转发结果的耗时。ack_ms 为检测到上游发布者全部已确认的耗时，轮询间隔最多约 10 毫秒，调度另计。每条都要求在六秒测试期限内满足两项检查并匹配完整事件 ID。详见[测量记录](../docs/validation.md)和[确认时序笔记](../docs/notes/ros2/reliable-ack.md)。
+
+### 轨迹状态与持续时间
+
+重新构建 univision_msgs 和 univision_ros 后，可订阅 `tracks/state`。原 `tracks` 话题仍只包含当前有效检测。Launch 和 tracking_node 的 `max_missing` 均按输入序号计帧，默认 30，设为 0 表示无匹配即移除。
+
+- 使用 `key.camera_id`、`key.session_id` 和 `path.track_id` 共同标识轨迹。每个新会话可重新从 1 编号。path.xy 按 x、y 交替保存最多 64 个原图中心点。
+- ACTIVE 为当前观测，LOST 为临时丢失，REMOVED 在超限帧生成一次。后两种状态的 last_detection 表示最近一次有效观测，Header 为空，不可用于当前帧定位。Best Effort 订阅者可能错过单帧移除消息。
+- duration_ns 为从首次到末次真实观测的纳秒差值。失踪期间不延长，恢复后包含中间的时间差。
+
+在已加载工作区的 Humble 测试容器中执行 `python3 test/ros2/track_state.py`，逐帧对照新旧话题。

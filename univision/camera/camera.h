@@ -17,6 +17,7 @@ struct CameraConfig {
   std::uint32_t height = 480;
   std::uint32_t fps = 30;
   core::PixelFormat format = core::PixelFormat::kYuyv;
+  // 未设置时保留设备状态。曝光为 100 微秒的正整数倍，增益使用驱动原始单位。
   std::optional<int> exposure_100us;
   std::optional<int> gain;
 };

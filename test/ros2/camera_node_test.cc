@@ -110,6 +110,10 @@ TEST_F(CameraInputTest, InvalidParametersNeverOpenTheDevice) {
   for (const auto& parameter :
        {rclcpp::Parameter("camera_id", -1), rclcpp::Parameter("width", 7),
         rclcpp::Parameter("height", -1), rclcpp::Parameter("fps", 0),
+        rclcpp::Parameter("exposure_100us", 0),
+        rclcpp::Parameter("exposure_100us", -1),
+        rclcpp::Parameter("exposure_100us", int64_t{2147483648}),
+        rclcpp::Parameter("gain", int64_t{-2147483649}),
         rclcpp::Parameter("format", "opaque"),
         rclcpp::Parameter("source_type", "unknown")}) {
     Source source;
@@ -118,6 +122,19 @@ TEST_F(CameraInputTest, InvalidParametersNeverOpenTheDevice) {
     EXPECT_THROW(CameraNode(options, std::make_unique<FakeCamera>(source)),
                  std::invalid_argument);
     EXPECT_EQ(source.opens, 0);
+  }
+}
+
+TEST_F(CameraInputTest, OptionalControlsPreserveZeroAndSignedGain) {
+  for (int gain : {0, -5, 42}) {
+    Source source;
+    rclcpp::NodeOptions options;
+    options.parameter_overrides({rclcpp::Parameter("exposure_100us", 125),
+                                 rclcpp::Parameter("gain", gain)});
+    CameraNode node(options, std::make_unique<FakeCamera>(source));
+    EXPECT_EQ(source.opens, 1);
+    EXPECT_EQ(source.config.exposure_100us, 125);
+    EXPECT_EQ(source.config.gain, gain);
   }
 }
 
@@ -140,6 +157,19 @@ TEST_F(CameraInputTest, DirectoryPublishesTopLevelImagesOnceAfterDiscovery) {
   ASSERT_TRUE(write("02.png", 22));
   ASSERT_TRUE(write("01.png", 11));
   ASSERT_TRUE(write("nested/03.png", 33));
+
+  // 使用有效文件验证设备控制被拒绝，排除文件本身不可读造成的误判。
+  for (const auto& control : {rclcpp::Parameter("exposure_100us", 1),
+                              rclcpp::Parameter("gain", 0)}) {
+    Source unused;
+    rclcpp::NodeOptions invalid;
+    invalid.parameter_overrides({
+        rclcpp::Parameter("source_type", "directory"),
+        rclcpp::Parameter("source_path", directory.root.string()), control});
+    EXPECT_THROW(CameraNode(invalid, std::make_unique<FakeCamera>(unused)),
+                 std::invalid_argument);
+    EXPECT_EQ(unused.opens, 0);
+  }
 
   // 2. 在建立订阅前先运行多个定时周期，确保短目录不会被提前消耗。
   Source source;
@@ -293,6 +323,8 @@ TEST_P(CameraNodeTest, PublishesPaddedYuyvAndRejectsTruncatedPlane) {
   EXPECT_EQ(source.config.width, 2u);
   EXPECT_EQ(source.config.height, 2u);
   EXPECT_EQ(source.config.fps, 15u);
+  EXPECT_FALSE(source.config.exposure_100us.has_value());
+  EXPECT_FALSE(source.config.gain.has_value());
   for (const auto& qos : CameraNodeProbe::PublisherQos(*publisher)) {
     const auto& profile = qos.get_rmw_qos_profile();
     EXPECT_EQ(profile.reliability, RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT);

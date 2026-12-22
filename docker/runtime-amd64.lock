@@ -1,0 +1,9 @@
+gstreamer1.0-plugins-bad=1.20.3-0ubuntu1.1
+gstreamer1.0-plugins-good=1.20.3-0ubuntu1.12
+gstreamer1.0-plugins-ugly=1.20.1-1
+gstreamer1.0-rtsp=1.20.1-1
+libfmt8=8.1.1+ds1-2
+libgstreamer-plugins-base1.0-0=1.20.1-1ubuntu0.11
+libopencv-videoio4.5d=4.5.4+dfsg-9ubuntu4
+libspdlog1=1:1.9.2+ds-0.2
+libyaml-cpp0.7=0.7.0+dfsg-8build1

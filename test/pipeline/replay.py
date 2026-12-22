@@ -43,6 +43,9 @@ def verify(binary, root, backend):
     second = channel.replace('CAMERA', '8')
     # 1. 未完整通过初始化时不能让已就绪的第一路写输出。
     run(binary, header + first + first, False)
+    invalid = second.replace("name: person",
+                            "name: person\n          trigger: {consecutive_frame: 3}")
+    run(binary, header + first + invalid, False)
     for setting in ("score_threshold: -0.1", "iou_threshold: 1.1",
                     "score_threshold: wrong", "max_missing: -1", "max_missing: invalid"):
         run(binary, header + first + "    " + setting + "\n", False)
@@ -88,8 +91,34 @@ def verify(binary, root, backend):
             'seq=2 detections=5 tracks=4' not in output):
         raise RuntimeError(output)
     run(binary, header + directory + '    device: /dev/video0\n', False)
+    for setting in ("gain: 0", "exposure_100us: 50"):
+        run(binary, header + directory + "    " + setting + "\n", False)
     run(binary, header + directory.replace('directory', 'invalid'), False)
     run(binary, header + directory.replace('path: images', 'path: absent'), False)
+
+    # 5. 有效的连续确认配置只在第三帧产生事件，第四帧不重复。
+    Path('sequence.mjpeg').write_bytes(sample.read_bytes() * 4)
+    confirmed = video.replace(
+        'name: person', 'name: person\n          trigger: {consecutive_frames: 3}')
+    output = run(binary, header + confirmed, True)
+    events = [line for line in output.splitlines() if 'rule=1 track=' in line]
+    if (len(events) != 3 or any('session=1 seq=2 ' not in line for line in events)
+            or 'processed=4 dropped=0' not in output):
+        raise RuntimeError(output)
+
+    # 6. 快照编码器缺失或目录不可写均不能中断本路和相邻通道。
+    for path in ('missing/out.jpg', 'unsupported.invalid'):
+        peer = Path('peer.jpg')
+        peer.unlink(missing_ok=True)
+        failed = directory.replace('7.jpg', path)
+        healthy = second.replace('8.jpg', str(peer))
+        output = run(binary, header + failed + healthy, True)
+        if (output.count('camera=7 snapshot failed') != 1 or
+                'camera=7 processed=2 dropped=0' not in output or
+                'camera=7 session=1 seq=1 detections=5 tracks=4' not in output or
+                'camera=8 processed=1 dropped=0' not in output or
+                peer.read_bytes() != image):
+            raise RuntimeError(output)
 
 
 if __name__ == '__main__':

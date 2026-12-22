@@ -5,6 +5,10 @@ cd "$(dirname "$0")/../.."
 image=${UNIVISION_TEST_IMAGE:-univision:dev-cpu-amd64}
 # 可批量传入 UNIVISION_TEST_ENCODERS=x264enc,h264_nvenc,hevc_nvenc。
 batch=${UNIVISION_TEST_ENCODERS:-${UNIVISION_TEST_ENCODER:-x264enc}}
+if [[ ${UNIVISION_TEST_DUAL:-0} == 1 && $batch == *[[:space:],]* ]]; then
+  echo "Dual stream test requires one encoder" >&2
+  exit 2
+fi
 read -r -a encoders <<< "${batch//,/ }"
 if (( ${#encoders[@]} == 0 )); then echo "Missing encoder" >&2; exit 2; fi
 options=()
@@ -36,6 +40,8 @@ cleanup() {
 trap cleanup EXIT
 network=$(docker network create --internal univision_test_stream_net)
 server=$(docker run -d --network "$network" --network-alias media \
+  -v "$PWD/media_server/mediamtx:/mediamtx:ro" \
+  -v "$PWD/media_server/mediamtx.yml:/mediamtx.yml:ro" \
   --name univision_test_mediamtx_amd64 "$media_image")
 
 wait_marker() {
@@ -53,11 +59,16 @@ wait_marker() {
 client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
     "${options[@]}" \
     -u "$(id -u):$(id -g)" -v "$PWD:/workspace:ro" -w /workspace \
+    -e UNIVISION_TEST_DUAL="${UNIVISION_TEST_DUAL:-0}" \
+    -e UNIVISION_TEST_DEPLOY="${UNIVISION_TEST_DEPLOY:-deploy/univision}" \
     -e HOME=/tmp -e UNIVISION_TEST_MEDIAMTX_HOST=media \
     -e 'OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp' \
     "$image" bash -ec '
       source scripts/rtx_env.sh
       export LD_LIBRARY_PATH="$PWD/deploy/univision/lib:$PWD/build/sdk/onnxruntime-linux-x64-1.20.1/lib:$LD_LIBRARY_PATH"
+      if [[ $UNIVISION_TEST_DUAL == 1 ]]; then
+        exec timeout 80 bash test/pipeline/dual_stream.sh "$1"
+      fi
       g++ -std=c++17 -I. test/pipeline/stream_test.cc -o /tmp/stream_test \
         -Ldeploy/univision/lib -lunivision_pipeline $(pkg-config --libs --cflags opencv4 libavformat libavcodec libavutil) \
         -lgtest_main -lgtest -pthread
@@ -66,6 +77,17 @@ client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
         timeout 240 /tmp/stream_test --gtest_fail_fast
       done
     ' stream-batch "${encoders[@]}")
+
+if [[ ${UNIVISION_TEST_DUAL:-0} == 1 ]]; then
+  wait_marker DUAL_READY
+  docker stop -t 2 "$server" >/dev/null
+  docker exec "$client" touch /tmp/server_down
+  wait_marker DUAL_OFFLINE_VERIFIED
+  docker start "$server" >/dev/null
+  docker exec "$client" touch /tmp/server_started
+  status=$(docker wait "$client")
+  exit "$status"
+fi
 
 # 2. 每个用例独立重启同一服务。带编码器和高度的标记避免命中历史日志。
 for encoder in "${encoders[@]}"; do

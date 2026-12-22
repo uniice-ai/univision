@@ -3,7 +3,7 @@ An open-source, cross-platform embedded vision framework for real-time camera ac
 
 UniVision 是 C++17 嵌入式视觉框架。独立模式支持 V4L2 和文件回放，使用 YOLOv8 检测、简化版 ByteTrack 跟踪及 YAML 事件规则，输出带框画面与 RTSP。可选 [ROS 2 Humble](ros2/README.md) 独立节点与组件。
 
-[参与开发](CONTRIBUTING.md) · [快速了解流水线](docs/wiki/pipeline.md) · [实测与限制](docs/validation.md) · [开发路线](docs/roadmap.md) · [第三方依赖](third_libs/README.md)
+[参与开发](CONTRIBUTING.md) · [快速了解流水线](docs/wiki/pipeline.md) · [实测与限制](docs/validation.md) · [开发路线](docs/roadmap.md) · [第三方依赖](third_libs/README.md) · [MediaMTX 服务](media_server/README.md)
 
 ## 运行第一张图片
 

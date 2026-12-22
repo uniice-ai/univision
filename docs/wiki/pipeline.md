@@ -31,7 +31,7 @@
 | width、height、fps | 默认 640、480、30。相机按声明采集，视频推流按声明尺寸缩放 |
 | backend、model | onnx、tensorrt 或 rknn，文件路径相对运行目录 |
 | score_threshold、iou_threshold | 最低检测分数及同类别 NMS 的 IoU 阈值，范围 [0,1]，缺省 0.25 和 0.45 |
-| snapshot | 可选，只写首张带框图片。多通道使用不同输出文件 |
+| snapshot | 可选，只尝试写首张带框图片。失败时记录 snapshot failed 并继续感知，不重试。多通道使用不同输出文件 |
 | rtsp、encoder | 可选，推送到独立服务。默认 x264enc，还支持 nvh264enc、nvv4l2h264enc、nvv4l2h265enc、mpph264enc 和 mpph265enc，取决于已安装插件 |
 | rules | 内嵌规则。省略时无事件。区域使用原图坐标 |
 
@@ -93,7 +93,7 @@ streams:
 
 1. 未配置输出时不创建编码会话。raw 为参与当前处理的未标注图像，仍受感知处理速度限制。annotated 与快照共用绘制结果。单通道中每种来源最多配置一路，地址不能重复。
 2. 新配置默认使用 1280×720、25 FPS，帧率是发送上限，不会补帧。宽高必须是正偶数。auto 选择 x264enc。RTX 可指定 h264_nvenc 或 hevc_nvenc，后者对应 h265。显式指定编码器时不自动切换后端。
-3. 码率单位为 kbit/s。gop 为帧数，0 表示按帧率取一秒。软件 x264 和 RTX NVENC 使用上述参数。Jetson 与 RK 插件仍使用板端默认码率和关键帧策略。
+3. 码率单位为 kbit/s。gop 为帧数，0 表示按帧率取一秒。软件 x264 和 RTX NVENC 使用上述参数。Jetson 和 RK 的目标码率转为 bit/s，GOP 映射到 I 帧间隔。板端需核对插件属性和实际输出。
 4. 传输可选 tcp、udp。队列容量 1 至 64，满时淘汰最旧项。重连间隔为 0 时采用 1 至 30 秒指数退避，正数为固定毫秒数。关闭重连后，网络故障将终止该输出并释放队列，其他输出继续处理。
 
 ### 事件输出字段
@@ -101,3 +101,36 @@ streams:
 在单条事件的 id、name 同级可选填 `event_type` 和 `severity`，两者均接受 0 到 255 的整数，缺省为 0，表示未指定。具体编号由业务方约定。仅对关联轨迹的事件保存最近一次有效检测的类别和置信度。纯计数事件不虚构轨迹或类别。
 
 在 rules 下声明 `classes: {person: 0}` 后，类别 0 的事件携带 person。没有映射时使用十进制类别编号，同一编号配置多个名称时使用第一个名称。C++ Event 增加字段后须重新编译依赖它的库和调用方。ROS 2 消息定义保持不变。
+
+## 曝光与增益
+
+在 [camera.yaml](../../config/camera.yaml) 的设备通道中，控制参数与 fps 同级。以下值仅说明单位，实际范围和步长取决于相机。
+
+```yaml
+channels:
+  - id: 0
+    source: {type: device, path: /dev/video0}
+    exposure_100us: 50
+    gain: 0
+    backend: onnx
+    model: model/yolov8n.onnx
+```
+
+50 表示手动曝光 5 毫秒。gain 使用驱动单位，0 会写入设备。未设置的控制项保持设备状态。参数在打开和重连时应用，关闭时不主动还原。请勿在图片或视频输入中指定这两个字段。
+
+## 事件规则配置检查
+
+事件配置根节点仅接受 sources、classes、regions 和 events。单条事件可以使用 id、name、enabled、source、event_type、severity、conditions 和 trigger。条件组合由 operator 与 rules 组成。
+
+| 条件类型 | 除 type 外可用字段 |
+| --- | --- |
+| class_filter | classes |
+| confidence、object_count | minimum |
+| region_enter、region_exit | region |
+| region_stay | region、duration_ms |
+| line_crossing | line、direction |
+| object_appear、object_lost、object_disappear | 无 |
+
+trigger 只支持 mode、consecutive_frames、cooldown_ms。默认使用 rising_edge，确认帧数为 1，冷却为 0 毫秒。越线和消失为瞬时事件，确认帧数必须为 1。连续确认设为 3 时，持续满足四帧只在第三帧触发。冷却期间被抑制的上升沿不会在冷却结束后补发。
+
+升级时请检查字段拼写，删除重复键，并把自定义备注改为 YAML 注释。未知字段可能导致启动失败。禁用事件仍需唯一编号，内部触发和条件配置在启用时校验。

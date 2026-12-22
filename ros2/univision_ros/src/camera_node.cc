@@ -1,5 +1,7 @@
 #include "camera_node.h"
 
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -10,6 +12,19 @@
 
 namespace uniice::vision::ros {
 namespace {
+
+// ROS 整数是 64 位。未指定时保留驱动当前设置，不能将合法增益 0 当作未设置。
+std::optional<int> DeviceControl(rclcpp::Node& node, const std::string& name) {
+  node.declare_parameter(name, rclcpp::ParameterType::PARAMETER_INTEGER);
+  rclcpp::Parameter parameter;
+  if (!node.get_parameter(name, parameter)) return std::nullopt;
+  const auto value = parameter.as_int();
+  if (value < std::numeric_limits<int>::min() ||
+      value > std::numeric_limits<int>::max()) {
+    throw std::invalid_argument(name + " exceeds device control range");
+  }
+  return static_cast<int>(value);
+}
 
 camera::ReplayKind ReplayType(const std::string& type) {
   if (type == "image") return camera::ReplayKind::kImage;
@@ -37,6 +52,14 @@ CameraNode::CameraNode(const rclcpp::NodeOptions& options,
   const int height = declare_parameter<int>("height", 480);
   const int fps = declare_parameter<int>("fps", 30);
   const auto format = declare_parameter<std::string>("format", "yuyv");
+  config.exposure_100us = DeviceControl(*this, "exposure_100us");
+  config.gain = DeviceControl(*this, "gain");
+  if (type != "device" && (config.exposure_100us || config.gain)) {
+    throw std::invalid_argument("exposure_100us and gain require a device input");
+  }
+  if (config.exposure_100us && *config.exposure_100us <= 0) {
+    throw std::invalid_argument("exposure_100us must be positive");
+  }
   frame_id_ = declare_parameter<std::string>("frame_id", "front_optical");
   if (id < 0 || frame_id_.empty() || config.device.empty() ||
       fps <= 0 || fps > 1000) {

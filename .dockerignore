@@ -20,3 +20,4 @@
 !config/rk3588.yaml
 !config/directory.yaml
 !config/video.yaml
+!docker/runtime-amd64.lock

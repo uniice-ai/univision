@@ -2,6 +2,32 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v1.0.0-rc] - 2026-12-22
+
+Add:
+1. 新增原图与带框 RTSP 双路订阅测试，覆盖 CPU 软件编码和 RTX 硬件编码。
+2. 增加双路断流恢复测试，检查停服期间的检测序号和重连后的两路画面。
+3. 在 media_server 中提供 MediaMTX v1.21.3 的 Linux amd64 可执行文件和运行配置，源码保留在 third_libs/mediamtx。
+4. 增加 CPU 与 RTX 发布镜像检查，记录软件包、动态库、模型和配置摘要，验证非 root 只读回放。
+5. 独立程序和 ROS 2 支持按设备设置手动曝光与增益，重连时重新应用。
+6. ROS 2 两段事件输出增加独立的有界队列、超时重试与满载告警。
+7. 新增 ROS 2 tracks/state 话题，发布轨迹生命周期和持续时间，支持设置 max_missing。
+
+Fix:
+1. 修复 Jetson 和 RK 编码器忽略目标码率和 GOP 的问题，统一示例中的媒体服务名。
+2. 修复快照写入失败导致所有通道退出的问题，单路画面准备失败时继续处理其他推流输出。
+3. 固定 amd64 发布镜像直接安装的软件包版本，移除运行时不需要的静态库。
+4. 修复事件规则字段拼错时按默认值提前触发的问题，启动时拒绝未知字段和重复键。
+
+Docs:
+1. 补充[双路推流验证结果与复现步骤](docs/validation.md)。
+2. 增加 [MediaMTX 启动与源码恢复说明](media_server/README.md)。
+3. 补充[发布镜像复核步骤](docs/wiki/deployment.md)与[容器验收笔记](docs/notes/linux/runtime-evidence.md)。
+4. 增加 [ROS 2 事件收包和 DDS 确认时序对照](ros2/README.md)与复现脚本。
+5. 汇总[候选版升级步骤和逐阶段验收范围](docs/releases/v1.0.0-rc.md)。
+
+---
+
 [v1.0.0-beta] - 2026-12-22
 
 Add:

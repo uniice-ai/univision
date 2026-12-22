@@ -1,5 +1,6 @@
 #include "univision/analytics/analytics.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -55,6 +56,26 @@ TEST(Tracker, CrossingAndOcclusion) {
   EXPECT_EQ(frame.tracks[0].box.x, 12);
   EXPECT_EQ(frame.tracks[1].id, 2u);
   EXPECT_EQ(frame.tracks[1].box.x, 4);
+}
+
+TEST(Tracker, FastCrossingWithReorderedDetectionsAndSkippedFrames) {
+  // 两个 10 像素宽的目标每帧相向移动 6 像素。输入始终按位置排序，
+  // 交叉后检测顺序恰好相反，不能简单地按数组下标继承 ID。
+  auto tracker = MakeByteTracker(2);
+  for (uint64_t sequence : {1, 2, 3, 6, 7}) {
+    const float right = 6.f * (sequence - 1);
+    const float left = 48.f - right;
+    const auto frame = tracker->Update(
+        Key(sequence), {Box(std::min(left, right)), Box(std::max(left, right))});
+    ASSERT_TRUE(frame.accepted);
+    ASSERT_EQ(frame.tracks.size(), 2u) << sequence;
+    EXPECT_EQ(frame.tracks[0].id, 1u);
+    EXPECT_EQ(frame.tracks[1].id, 2u);
+    EXPECT_EQ(frame.tracks[0].box.x, right);
+    EXPECT_EQ(frame.tracks[1].box.x, left);
+    EXPECT_EQ(frame.tracks[0].duration_ns, (sequence - 1) * 1000000);
+    EXPECT_EQ(frame.tracks[0].trajectory.size(), sequence > 3 ? sequence - 2 : sequence);
+  }
 }
 
 TEST(Tracker, RejectStaleAndWrongCamera) {
@@ -191,6 +212,32 @@ events:
   EXPECT_EQ(frame.events[0].rule_id, 1u);
   EXPECT_EQ(frame.events[1].rule_id, 3u);
   EXPECT_TRUE(engine.Update(Key(4), {Box(11)}).events.empty());
+}
+
+TEST(Events, RejectAmbiguousRulesBeforeFirstFrame) {
+  const std::string rule =
+      "events: [{id: 1, name: seen, conditions: {operator: AND, "
+      "rules: [{type: object_appear}]}, ";
+  for (const std::string field : {
+           "triger: {consecutive_frames: 3}", "enabled: true, enabled: false",
+           "trigger: {consecutive_frame: 3}", "trigger: {cooldown: 500}",
+           "trigger: {cooldown_ms: 100, cooldown_ms: 200}"}) {
+    EXPECT_THROW((void)Engine(rule + field + "}]"), std::invalid_argument) << field;
+  }
+  for (const std::string config : {
+           "events: []\nevents: []", "events: []\nsoures: {front: 1}",
+           "events: []\nclasses: {person: 1, person: 2}",
+           "events: []\nsources: {front: 0, front: 1}",
+           "events: []\nregions: {a: [[0,0],[1,0],[0,1]], a: [[0,0],[2,0],[0,2]]}"}) {
+    EXPECT_THROW((void)Engine(config), std::invalid_argument) << config;
+  }
+  for (const std::string item : {
+           "type: object_appear, minimum: 2", "type: object_appear, type: object_lost",
+           "type: line_crossing, line: [[0,0],[1,1]], directon: negative"}) {
+    const auto yaml = "events: [{id: 1, name: test, conditions: {operator: AND, rules: [{" +
+                      item + "}]}}]";
+    EXPECT_THROW((void)Engine(yaml), std::invalid_argument) << item;
+  }
 }
 
 TEST(Events, InvalidConfig) {

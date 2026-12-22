@@ -41,7 +41,10 @@ def _nodes(context):
             'camera_info_url': value('camera_info_url'),
         },
         'Detection': {'model': value('model'), 'backend': value('backend')},
-        'Tracking': {'rules': ParameterValue(value('rules'), value_type=str)},
+        'Tracking': {
+            'rules': ParameterValue(value('rules'), value_type=str),
+            'max_missing': int(value('max_missing')),
+        },
         'Event': {},
         'Visualization': {
             'sync_mode': value('sync_mode'),
@@ -51,6 +54,11 @@ def _nodes(context):
         },
         'Diagnostics': {},
     }
+    # 空字符串表示不调整设备，显式传入的零增益必须保留。
+    for key in ('exposure_100us', 'gain'):
+        control = value(key)
+        if control:
+            params['Camera'][key] = int(control)
     if value('url'):
         stream = {
             key: ParameterValue(value('stream_' + key), value_type=type(default))
@@ -91,6 +99,8 @@ def generate_launch_description():
         'height': '480',
         'fps': '30',
         'format': 'yuyv',
+        'exposure_100us': '',
+        'gain': '',
         'camera_id': '0',
         'frame_id': 'front_optical',
         'camera_info_url': '',
@@ -100,6 +110,7 @@ def generate_launch_description():
         'timeout_ms': '500',
         'preview_ms': '0',
         'rules': 'events: []',
+        'max_missing': '30',
         'url': '',
         **{'stream_' + key: str(default).lower()
            for key, default in _STREAM_DEFAULTS.items()},
