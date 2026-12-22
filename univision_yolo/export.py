@@ -30,8 +30,9 @@ def _validate(path: Path, size: int, classes: int) -> None:
     if _shape(graph.input[0]) != [1, 3, size, size]:
         raise ValueError("输入形状必须为 [1,3,imgsz,imgsz]")
     output = _shape(graph.output[0])
-    if len(output) != 3 or output[:2] != [1, 4 + classes]:
-        raise ValueError("输出形状必须为 [1,4+类别数,N]")
+    candidates = sum((size // stride) ** 2 for stride in (8, 16, 32))
+    if output != [1, 4 + classes, candidates]:
+        raise ValueError("输出形状与 YOLOv8 三层检测头不匹配")
     if any(node.op_type == "NonMaxSuppression" for node in graph.node):
         raise ValueError("模型不得内置 NMS")
     if not any(op.domain in ("", "ai.onnx") and op.version == 17
@@ -48,8 +49,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.weights.suffix != ".pt" or not args.weights.is_file():
         parser.error("请输入本地 .pt 权重文件")
-    if args.imgsz <= 0:
-        parser.error("imgsz 必须为正")
+    if args.imgsz <= 0 or args.imgsz % 32:
+        parser.error("imgsz 必须是 32 的正整数倍")
 
     # 1. Ultralytics 默认将导出文件放在权重旁，先在新运行目录隔离权重。
     run = new_run(args.name)

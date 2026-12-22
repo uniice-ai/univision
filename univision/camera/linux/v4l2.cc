@@ -12,6 +12,8 @@
 #include <cstring>
 #include <utility>
 
+#include "univision/camera/linux/sequence.h"
+
 namespace uniice::vision::camera {
 namespace {
 
@@ -82,6 +84,7 @@ class V4L2Source final : public internal::Source {
       if (!Control(VIDIOC_QBUF, &buffer)) return false;
     }
     streaming_ = Control(VIDIOC_STREAMON, &type_);
+    if (streaming_) sequence_.Reset();
     last_frame_ = Clock::now();
     return streaming_;
   }
@@ -99,17 +102,20 @@ class V4L2Source final : public internal::Source {
     if (!Control(VIDIOC_DQBUF, &buffer)) return errno == EAGAIN;
     if (buffer.index >= mappings_.size()) return false;
 
-    // 2. 驱动拥有行对齐规则，按实际有效长度复制，池耗尽时丢弃当前帧。
+    // 2. 只对完整帧判序。重复、乱序和回绕前的迟到帧也必须归还驱动。
     const Mapping& mapping = mappings_[buffer.index];
     if (!(buffer.flags & V4L2_BUF_FLAG_ERROR) && buffer.bytesused &&
         buffer.bytesused >= min_size_ && buffer.bytesused <= mapping.length &&
         buffer.bytesused <= size_ && buffer.timestamp.tv_sec >= 0 &&
         buffer.timestamp.tv_usec >= 0 && buffer.timestamp.tv_usec < 1000000) {
+      const auto sequence = sequence_.Extend(buffer.sequence);
+      if (!sequence) return Control(VIDIOC_QBUF, &buffer);
+      // 3. 按实际有效长度复制，池耗尽时丢弃当前帧并保留序号间隔。
       last_frame_ = Clock::now();
       if (auto bytes = pool_->TryAcquire()) {
         std::memcpy(bytes->data(), mapping.address, buffer.bytesused);
         auto image = std::make_shared<core::ImageFrame>();
-        image->key = {config_.camera_id, session, buffer.sequence,
+        image->key = {config_.camera_id, session, *sequence,
                       buffer.timestamp.tv_sec * 1000000000ULL +
                           buffer.timestamp.tv_usec * 1000ULL,
                       (buffer.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) ==
@@ -127,7 +133,7 @@ class V4L2Source final : public internal::Source {
         *frame = std::move(image);
       }
     }
-    // 3. 归还驱动缓冲后才能发布，归还失败则丢弃本帧并重建设备。
+    // 4. 归还驱动缓冲后才能发布，归还失败则丢弃本帧并重建设备。
     return Control(VIDIOC_QBUF, &buffer);
   }
 
@@ -228,6 +234,7 @@ class V4L2Source final : public internal::Source {
   v4l2_buf_type type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
   bool streaming_ = false;
   CameraConfig config_;
+  internal::SequenceExtender sequence_;
   Clock::time_point last_frame_;
   std::size_t stride_ = 0;
   std::size_t size_ = 0;

@@ -62,6 +62,15 @@ core::Status Detector::Configure(std::unique_ptr<inference::Engine> engine,
         out[0] != 1 || out[1] <= 4 || out[1] > 4096) {
       return {ErrorCode::kInvalidConfig, "expected [1,3,H,W] and [1,4+C,N]"};
     }
+    // YOLOv8n/s 三层检测头共用步长 8、16、32，每个网格输出一个候选。
+    // 仅检查通道数会把内置 NMS 的 [1,300,6] 误解成 296 类。
+    if (in[2] % 32 || in[3] % 32 || in[2] > 16384 || in[3] > 16384) {
+      return {ErrorCode::kInvalidConfig, "expected H and W divisible by 32 and <= 16384"};
+    }
+    const auto candidates = (in[2] / 32) * (in[3] / 32) * (16 + 4 + 1);
+    if (out[2] != candidates) {
+      return {ErrorCode::kInvalidConfig, "unexpected YOLOv8 candidate count"};
+    }
     width_ = in[3];
     height_ = in[2];
     classes_ = out[1] - 4;
