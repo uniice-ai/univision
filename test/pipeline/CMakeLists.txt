@@ -5,11 +5,14 @@ target_link_libraries(univision_pipeline_test PRIVATE yaml-cpp)
 
 option(UNIVISION_TEST_STREAM "Run external RTSP restart test" OFF)
 if(UNIVISION_TEST_STREAM)
+  find_package(OpenCV 4 REQUIRED COMPONENTS videoio)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(STREAM_PROBE REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
   univision_test(univision_stream_test stream stream_test.cc)
-  target_link_libraries(univision_stream_test PRIVATE PkgConfig::STREAM_PROBE)
-  set_tests_properties(univision_stream_test PROPERTIES TIMEOUT 120)
+  target_link_libraries(univision_stream_test PRIVATE opencv_videoio PkgConfig::STREAM_PROBE)
+  # 直接运行 CTest 缺少外部重启协调器时，明确标为跳过。
+  set_tests_properties(univision_stream_test PROPERTIES TIMEOUT 240
+    SKIP_REGULAR_EXPRESSION "requires a disposable MediaMTX server")
 endif()
 
 # 模型和 SDK 独立下载，普通单元测试无需访问网络或 GPU。

@@ -53,6 +53,8 @@ RTX 发布镜像同时编入 CPU 与 CUDA 张量预处理。默认构建包含 7
 
 Compose 的 stream 配置组提供独立的 MediaMTX，宿主仅监听回环地址 8554。同网络的发布端在通道中设置 `rtsp: rtsp://media:8554/front`。默认 x264 软件编码。客户端使用 TCP。运行 `bash test/pipeline/rtsp_restart.sh` 将在内部网络创建临时容器并实际重启测试服务。需要先构建带 OpenCV 的开发产物。
 
+验证 UDP 时可执行 `UNIVISION_TEST_TRANSPORT=udp bash test/pipeline/rtsp_restart.sh`。测试会同时限制 MediaMTX、发布端和接收端的传输方式。详见[编码器、分辨率和双路重连验证](../design/DES-0025.md)。
+
 ## ARM64 适配预览
 
 以下为静态接入说明。板端镜像、BSP 版本、设备节点和驱动能力尚未实测。请在匹配板端系统的 ARM64 开发容器内构建。两个示例都采用单平面 640×480 YUYV，每秒 30 帧，默认关闭推流。
