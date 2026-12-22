@@ -48,3 +48,16 @@ bash test/yolo/smoke.sh
 ```
 
 冒烟测试生成 6 张合成图片，完成一轮训练、导出和两种格式预测。最后一行是实验名，C++ 回放时使用 dataset/实验名/images/val 和 model/my_train/实验名-export/model.onnx。数据和实验结果留在本地，不随 Git 提交。
+
+## YOLOv8n 与 YOLOv8s 兼容性
+
+准备命令默认下载 yolov8n。需要另一种权重时，在联网容器的准备命令末尾加 `yolov8s`，训练时指定 `--weights model/yolov8s.pt`。两种权重来自 [Ultralytics v8.3.0](https://github.com/ultralytics/assets/releases/tag/v8.3.0)，固定摘要见[准备脚本](prepare.sh)。
+
+先按[项目入口](../README.md)准备 bus.jpg，并构建上文的训练镜像与 [CPU 运行镜像](../docs/wiki/deployment.md)。从宿主机仓库根目录调用以下 Docker 编排脚本，第 2 个参数可指定待验收的 CPU 镜像。
+
+```bash
+bash test/yolo/verify.sh yolov8n univision:prod-cpu-amd64
+bash test/yolo/verify.sh yolov8s univision:prod-cpu-amd64
+```
+
+脚本依次启动两个断网容器。第一步以 640×640 导出并比较 PT 和 ONNX 结果，要求类别 ID 和名称一致、原图坐标各分量误差不超过 1 像素、置信度绝对误差不超过 0.001。第二步用 C++ ONNX 后端核对检测数量、帧计数和快照。最后一行 PASS 表示这张图片的回归通过。各次运行的模型及 Python 输出可在 model/my_train/ 下按名称查找。

@@ -234,3 +234,9 @@ amd64 断网容器 `univision:dev-yolo-cpu-amd64`，Ultralytics 8.3.228、PyTorc
 - UV-074 在 univision:dev-cpu-amd64 完成 CPU 20/20 和映射 RTX 5060 后的 21/21 CTest，包含错误布局、加载失败保留旧模型、矩形网格和真实权重回放。univision:dev-yolo-cpu-amd64 的 13 项 Python 测试通过。重新训练并导出单类 96×96 模型后，C++ CPU 回放处理两帧，无丢帧。
 
 Humble 在同一修复分支重建后，CTest 3/3、帧同步与 ONNX 节点回放通过。
+
+## UV-075 · 真实模型回归（2026-12-22）
+
+输入为 bus.jpg，模型输入 640×640。univision:dev-yolo-cpu-amd64 中 YOLOv8n、YOLOv8s 的 PT 和静态 FP32 ONNX 各有 5 个框匹配，按[指南](../univision_yolo/README.md)使用 1 像素和 0.001 置信度容差。univision:check-cpu-amd64（bc088eb404d1）分别检出 5 个目标，均处理 1 帧、丢弃 0 帧，快照非空。首次运行只读根文件系统时缺少可写日志目录，补充独立临时挂载后两种模型均通过。该结果仅覆盖固定样图和 CPU ONNX 后端。
+
+同一提交的 CPU 和 RTX 检查镜像也通过原有发布脚本，分别使用默认 YOLOv8n ONNX 和 TensorRT 引擎。
