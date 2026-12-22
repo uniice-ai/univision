@@ -1,10 +1,20 @@
-# UniVision 变更记录
+# CHANGELOG
 
-按[开发路线](docs/roadmap.md)中的交付阶段倒序记录。版本由 [version.h](univision/version/version.h) 定义。每个标签指向包含版本源、变更记录和独立说明的同一个提交。
+本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
-## Unreleased
+[v0.4.0-beta] - 2026-12-22
 
-早期合入主干的功能按各阶段实际验收范围归档。尚未正式发布的模块及验收缺口见[任务清单](TODO.md)和[验证记录](docs/validation.md)。预发布标签只代表相应里程碑的测试版本。
+Add:
+1. ROS 2 可视化节点按相机、采集会话和帧序号匹配图像与检测结果，支持限时预览和过期丢弃。相关实现见 [frame_sync.h](ros2/univision_ros/src/frame_sync.h)。
+2. 支持按通道配置检测框、类别、置信度、轨迹、区域和事件标记。`Boxes` 消息新增图像尺寸和轨迹字段，升级时需同时重新编译发布端和订阅端。
+3. 新增处理延迟统计，按最近 512 个样本输出 P50、P95 和 P99。
+4. 新增帧同步测试，覆盖跨相机同序号、重连、检测迟到和慢订阅者。
+
+Docs:
+1. 补充[可视化配置和延迟统计说明](docs/wiki/pipeline.md)。
+2. 补充 [ROS 2 Humble 帧同步测试步骤](ros2/README.md)和[阶段验证结果](docs/releases/v0.4.0-beta.md)。
+
+---
 
 ## v0.3.0-beta · CPU 图像与推理（功能预览，2026-12-22）
 

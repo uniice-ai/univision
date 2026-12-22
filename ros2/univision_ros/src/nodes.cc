@@ -1,12 +1,12 @@
 #include "conversions.h"
+#include "frame_sync.h"
 
 #include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <fstream>
 #include <chrono>
-#include <deque>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -125,6 +125,8 @@ class DetectionNode final : public rclcpp::Node {
           }
           Boxes out;
           out.key = frame.key;
+          out.image_width = frame.image.width;
+          out.image_height = frame.image.height;
           out.boxes.header = frame.image.header;
           for (const auto& box : boxes) Append(&out.boxes, box);
           detections_->publish(out.boxes);
@@ -163,10 +165,18 @@ class TrackingNode final : public rclcpp::Node {
     // 2. 跟踪和规则共享同一状态，避免跨多个有损 Topic 重建 ID。
     Boxes out;
     out.key = input.key;
+    out.image_width = input.image_width;
+    out.image_height = input.image_height;
     out.boxes.header = input.boxes.header;
     for (const auto& track : result.tracks) {
       if (track.state == analytics::State::kActive) {
         Append(&out.boxes, track.box, std::to_string(track.id));
+        auto& path = out.paths.emplace_back();
+        path.track_id = track.id;
+        for (const auto& point : track.trajectory) {
+          path.xy.push_back(point.x);
+          path.xy.push_back(point.y);
+        }
       }
     }
     tracks_->publish(out.boxes);
@@ -220,86 +230,117 @@ class EventNode final : public rclcpp::Node {
   Subscription<Trigger> input_;
 };
 
-// 可视化按完整采集键匹配，两个 Topic 的任一侧都可先到。
+// 同步、绘制和计时器共用默认互斥回调组，不跨线程共享可写状态。
 class VisualizationNode final : public rclcpp::Node {
  public:
   explicit VisualizationNode(const Options& options)
-      : Node("visualization_node", options) {
+      : Node("visualization_node", options),
+        sync_(declare_parameter<std::string>("sync_mode", "exact"),
+              declare_parameter<int>("cache_capacity", 8),
+              declare_parameter<int>("timeout_ms", 500),
+              declare_parameter<int>("preview_ms", 0)) {
     annotated_ = create_publisher<Image>("image_annotated", kImages);
     compressed_ = create_publisher<Compressed>("image_annotated/compressed", kImages);
+    reports_ = create_publisher<Report>("/diagnostics", rclcpp::QoS(10).reliable());
     frames_ = create_subscription<Frame>("internal/frames", kImages,
         [this](Frame::ConstSharedPtr frame) {
-          if (!Valid(frame->image)) return;
-          auto boxes = Find(pending_boxes_, frame->key);
-          if (boxes) Draw(*frame, *boxes);
-          else Store(pending_frames_, frame);
+          if (Valid(frame->image)) Draw(sync_.ImageArrived(frame, Clock::now()));
         });
     tracks_ = create_subscription<Boxes>("internal/tracks", kResults,
         [this](Boxes::ConstSharedPtr boxes) {
-          auto frame = Find(pending_frames_, boxes->key);
-          if (frame) Draw(*frame, *boxes);
-          else Store(pending_boxes_, boxes);
+          Draw(sync_.ResultArrived(boxes, Clock::now()));
         });
+    timer_ = create_wall_timer(50ms, [this] {
+      auto now = Clock::now();
+      sync_.Expire(now);
+      if (now >= next_report_) {
+        PublishStats();
+        next_report_ = now + 1s;
+      }
+    });
   }
 
  private:
-  template <typename T>
-  using Queue = std::deque<std::pair<Clock::time_point, std::shared_ptr<const T>>>;
-
-  template <typename T>
-  void Store(Queue<T>& queue, std::shared_ptr<const T> item) {
-    if (queue.size() == 8) queue.pop_front();
-    queue.emplace_back(Clock::now(), std::move(item));
+  void PublishStats() {
+    Report report;
+    report.header.stamp = now();
+    auto& item = report.status.emplace_back();
+    item.name = std::string(get_fully_qualified_name()) + "/sync";
+    item.hardware_id = get_namespace();
+    auto metric = [&](const char* key, uint64_t value) {
+      auto& entry = item.values.emplace_back();
+      entry.key = key;
+      entry.value = std::to_string(value);
+    };
+    const auto& stats = sync_.counters();
+    metric("pending", sync_.pending());
+    metric("exact", stats.exact);
+    metric("preview", stats.preview);
+    metric("expired_frames", stats.expired_frames);
+    metric("expired_results", stats.expired_results);
+    metric("evicted_frames", stats.evicted_frames);
+    metric("evicted_results", stats.evicted_results);
+    metric("session_flush", stats.session_flush);
+    metric("stale", stats.stale);
+    metric("unmatched", stats.unmatched);
+    metric("camera_limit", stats.camera_limit);
+    metric("invalid_results", invalid_);
+    item.level = stats.camera_limit ? item.WARN : item.OK;
+    item.message = stats.camera_limit ? "Camera limit exceeded" : "Frame synchronization";
+    reports_->publish(report);
   }
 
-  template <typename T>
-  std::shared_ptr<const T> Find(Queue<T>& queue, const Key& key) {
-    auto now = Clock::now();
-    while (!queue.empty() && now - queue.front().first > 500ms) queue.pop_front();
-    for (auto it = queue.begin(); it != queue.end(); ++it) {
-      if (it->second->key == key) {
-        auto item = it->second;
-        queue.erase(it);
-        return item;
+  static bool DecodeTracks(const Boxes& boxes, std::vector<analytics::Track>* tracks) {
+    if (!boxes.paths.empty() && boxes.paths.size() != boxes.boxes.detections.size()) {
+      return false;
+    }
+    for (const auto& det : boxes.boxes.detections) {
+      auto& track = tracks->emplace_back();
+      if (!Parse(det.id, &track.id) || !Decode(det, &track.box)) return false;
+      track.state = analytics::State::kActive;
+      if (boxes.paths.empty()) continue;
+      // 轨迹来自跟踪器的原图中心点，核对 ID 再绘制，防止不同目标串线。
+      const auto& path = boxes.paths[tracks->size() - 1];
+      if (path.track_id != track.id || path.xy.size() % 2) return false;
+      for (size_t i = 0; i < path.xy.size(); i += 2) {
+        if (!std::isfinite(path.xy[i]) || !std::isfinite(path.xy[i + 1])) {
+          return false;
+        }
+        track.trajectory.push_back({path.xy[i], path.xy[i + 1]});
       }
     }
-    return {};
+    return true;
   }
 
-  void Draw(const Frame& frame, const Boxes& boxes) {
-    if (frame.image.header != boxes.boxes.header) return;
-    if (frame.key.session_id < session_ ||
-        (frame.key.session_id == session_ && frame.key.sequence <= sequence_)) {
+  void Draw(const FrameSync::Match& match) {
+    if (!match.frame) return;
+    std::vector<analytics::Track> tracks;
+    if (!DecodeTracks(*match.result, &tracks)) {
+      ++invalid_;
       return;
     }
-    std::vector<analytics::Track> tracks;
-    for (const auto& det : boxes.boxes.detections) {
-      auto& track = tracks.emplace_back();
-      if (!Parse(det.id, &track.id) || !Decode(det, &track.box)) return;
-      track.state = analytics::State::kActive;
-    }
-    // 唯一一次绘制，JPEG 与推流复用同一带框图像。
-    auto image = pipeline::Render(ToFrame(frame), tracks);
+    // 唯一一次绘制，JPEG 与推流复用同一带框图像，时间戳属于底图。
+    auto image = pipeline::Render(ToFrame(*match.frame), tracks);
     if (image.empty()) return;
-    session_ = frame.key.session_id;
-    sequence_ = frame.key.sequence;
-    annotated_->publish(ToImage(image, frame.image.header));
+    const auto& header = match.frame->image.header;
+    annotated_->publish(ToImage(image, header));
     if (compressed_->get_subscription_count()) {
       Compressed msg;
-      msg.header = frame.image.header;
+      msg.header = header;
       msg.format = "bgr8; jpeg compressed bgr8";
       if (cv::imencode(".jpg", image, msg.data)) compressed_->publish(msg);
     }
   }
 
-  uint64_t session_ = 0;
-  uint64_t sequence_ = 0;
-  Queue<Frame> pending_frames_;
-  Queue<Boxes> pending_boxes_;
+  FrameSync sync_;
+  uint64_t invalid_ = 0;
+  Clock::time_point next_report_ = Clock::now() + 1s;
   Publisher<Image> annotated_;
   Publisher<Compressed> compressed_;
+  Publisher<Report> reports_;
   Subscription<Frame> frames_;
   Subscription<Boxes> tracks_;
+  rclcpp::TimerBase::SharedPtr timer_;
 };
 
 class StreamNode final : public rclcpp::Node {

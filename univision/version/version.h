@@ -3,7 +3,7 @@
 #include <string>
 
 #define PRODUCT_VERSION_MAJOR 0
-#define PRODUCT_VERSION_MINOR 3
+#define PRODUCT_VERSION_MINOR 4
 #define PRODUCT_VERSION_PATCH 0
 // 候选版用 -rc，其他预发布可用 -alpha 或 -beta，正式版留空。
 #define PRODUCT_VERSION_SEMANTIC -beta

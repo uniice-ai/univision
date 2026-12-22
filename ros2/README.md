@@ -27,6 +27,22 @@ ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=comp
 - 每路各节点应同时重启，进程重建会使设备会话号重新计数。验收时核对两种部署下同一帧的 Header、原图像素坐标、轨迹 ID 和事件 ID，并验证断流重连不会跨会话绘制。
 - 项目使用 MIT 许可。ROS 包维护邮箱仍为占位，发布到包索引前须补齐。
 
+## 同步与轨迹
+
+默认每路独立命名空间。可视化节点按 camera_id 分开管理，最多接受 8 个来源，每路只保留最新 session_id。接收更高会话号时立即清空该路两侧缓存，旧会话和已输出序号不再绘制。跟踪与事件节点仍按每路独立部署。
+
+| 启动参数 | 语义 |
+| --- | --- |
+| sync_mode:=exact | 默认。任一侧可先到，完整采集键与 Header 相同才配对 |
+| sync_mode:=drop | 仅缓存图像。结果到达时找不到精确图像就丢弃 |
+| sync_mode:=latest preview_ms:=40 | 仅预览。选取同相机、会话、frame_id、已知时钟域和尺寸下符合时间差上限的最新图像，允许精确匹配。结果先到且无合格图像时丢弃 |
+| cache_capacity:=8 | 每路图像与结果各自的条数上限，范围 1 到 256。满时淘汰最早到达项 |
+| timeout_ms:=500 | 按本机单调时钟计时，到达期限即失效，断流时 50 ms 周期清理。重传不延长有效期 |
+
+latest 必须显式指定正数 preview_ms，且不超过 timeout_ms。近似匹配用底图 Header，只影响可视化与下游推流，事件仍按原始采集键计算。内部 Boxes 增加图像尺寸及按框顺序排列的 TrackPath，需同步重新构建并重启消息两端。轨迹点为原图像素中心，依次为 x、y，最多保留 64 点，绘制前校验轨迹 ID。公开 tracks 仍为 Detection2DArray。
+
+/diagnostics 中以 /visualization_node/sync 结尾的条目按秒报告待配对总数 pending 和累计匹配次数 exact、preview。expired_frames、expired_results 表示超时，evicted_frames、evicted_results 表示容量淘汰，session_flush 表示重连清空，stale 表示重复或过旧，unmatched 表示无需等待的匹配失败，camera_limit 表示来源超限，invalid_results 表示匹配后轨迹内容非法。
+
 ## 诊断与重试
 
 - image_raw 和 tracks 每秒报告实际窗口平均接收频率 `fps`，以及按本地单调时钟计算的末次接收距今毫秒数 `last_receive_age_ms`。未接收时为 -1。此指标仅反映接收活动，不能推算采集到发布的延迟。
@@ -56,6 +72,8 @@ docker run --rm --name univision_test_ros2_amd64 --network none \
       --cmake-args -DCMAKE_BUILD_TYPE=Release \
         -Dfastcdr_DIR=/opt/ros/humble/lib/cmake/fastcdr
     source build/ros2/install/setup.bash
+    ctest --test-dir build/ros2/build/univision_ros --output-on-failure
+    python3 test/ros2/sync.py
     python3 test/ros2/smoke.py
   '
 ```
@@ -84,3 +102,7 @@ LD_LIBRARY_PATH="$sdk/lib:$LD_LIBRARY_PATH" python3 test/ros2/replay.py
 ```
 
 在 univision:ros2-amd64 断网容器中，检测、跟踪、可视化和事件四个独立节点只接收一次测试帧。默认传输配置下未收到检测结果，测试改用同容器 Fast DDS 共享内存，每参与者配置 8 MiB，运行结束自动清理临时 XML。实测收到 5 个检测框、4 条轨迹、3 个对应不同人员轨迹的事件和 1 张绘制后图像，Header 与事件采集键核对通过。该配置仅用于本地进程间通信，未覆盖跨主机传输和相机采集。
+
+## 合成同步验证
+
+在相同断网镜像中以 100×100 BGR 合成 30 帧图像，每两帧注入一次滞后一帧的检测，另设一个不读取消息的图像订阅者。测试按输入序号给底图填色，并核对输出时间戳、像素、轨迹 ID、中心坐标与运动轨迹线颜色。实测输出奇数帧 1 至 29 共 15 张，精确匹配 15，近似匹配 0，旧帧 14，过期帧 1，缓存最终为空。这组数据只验证有限负载下的行为，不代表实机吞吐率。

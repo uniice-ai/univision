@@ -46,5 +46,35 @@ TEST(CaptureQueue, TimeoutDoesNotStopFutureFrames) {
   EXPECT_FALSE(queue.WaitPopFor(1ms));
 }
 
+TEST(Render, IndependentLayersAndLineGeometry) {
+  core::ImageFrame frame;
+  frame.width = 240;
+  frame.height = 100;
+  frame.format = core::PixelFormat::kBgr8;
+  frame.buffer = std::make_shared<core::Buffer>(72000);
+  frame.planes = {{0, 720, 72000}};
+  analytics::Engine engine(R"(
+events:
+  - id: 1
+    name: crossed
+    conditions:
+      operator: AND
+      rules: [{type: line_crossing, line: [[0,90],[120,90]]}]
+)");
+  RenderOptions options;
+  Overlay overlay{30, 10, {{frame.key, 1, 8, "crossed"}}};
+  options.enabled = false;
+  EXPECT_EQ(cv::norm(Render(frame, {}, engine.regions(), options, overlay)), 0);
+  options.enabled = true;
+  options.fps = options.latency = true;
+  auto image = Render(frame, {}, engine.regions(), options, overlay);
+  EXPECT_GT(image.at<cv::Vec3b>(90, 60)[0], 0);
+  for (int row = 0; row < 3; ++row) {
+    EXPECT_GT(cv::norm(image.rowRange(19 * row, 19 * (row + 1))), 0);
+  }
+  options.line_width = 0;
+  EXPECT_THROW(Render(frame, {}, {}, options), std::invalid_argument);
+}
+
 }  // namespace
 }  // namespace uniice::vision::pipeline

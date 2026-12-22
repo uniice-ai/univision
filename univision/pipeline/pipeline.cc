@@ -18,8 +18,10 @@
 #include "univision/common/concurrency/bounded_queue.h"
 #include "univision/common/log/log.h"
 #include "univision/inference/detector.h"
+#include "univision/pipeline/diagnostics/window.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
+#include "univision/pipeline/visualization/options.h"
 
 namespace uniice::vision::pipeline {
 namespace {
@@ -32,7 +34,8 @@ void Interrupt(int) { interrupted = true; }
 class Channel {
  public:
   explicit Channel(const YAML::Node& node)
-      : engine_(node["rules"] ? YAML::Dump(node["rules"]) : "events: []") {
+      : render_(ReadRenderOptions(node)),
+        engine_(node["rules"] ? YAML::Dump(node["rules"]) : "events: []") {
     camera_.camera_id = node["id"].as<uint32_t>();
     camera_.fps = node["fps"].as<unsigned>(30);
     camera_.width = node["width"].as<unsigned>(640);
@@ -68,26 +71,42 @@ class Channel {
   }
 
   void Run() {
+    last_report_ = Clock::now();
     if (!file_.empty()) Replay();
     else Capture();
+    Report();
     LOG_INFO("camera={} processed={} dropped={}", camera_.camera_id,
-             processed_, dropped_.load());
+             processed_, evicted_.load() + rejected_);
   }
 
  private:
+  void Report() const {
+    const auto stats = timing_.Snapshot();
+    if (!stats) return;
+    LOG_INFO("camera={} samples={} fps={:.2f} queue_p95_us={} "
+             "detect_us_p50_p95_p99={},{},{} total_us_p50_p95_p99={},{},{} "
+             "queue_evicted={} invalid_order={}",
+             camera_.camera_id, stats->count, stats->fps, stats->queue.p95_us,
+             stats->inference.p50_us, stats->inference.p95_us,
+             stats->inference.p99_us, stats->total.p50_us, stats->total.p95_us,
+             stats->total.p99_us, evicted_.load(), rejected_);
+  }
+
   void Process(const core::ImageFrame& frame) {
     // 1. 同步持有这一帧直到分析结束，避免按最近时间误配其他帧。
     std::vector<core::Detection> boxes;
-    const auto begin = std::chrono::steady_clock::now();
+    const Clock::time_point received(std::chrono::nanoseconds(frame.receive_monotonic_ns));
+    const auto begin = Clock::now();
     if (!detector_.Detect(frame, &boxes).ok()) {
       throw std::runtime_error("inference failed");
     }
+    const auto detected = Clock::now();
     const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now() - begin);
+        detected - begin);
     const auto& key = frame.key;
     const auto result = engine_.Update(key, boxes);
     if (!result.accepted) {
-      ++dropped_;
+      ++rejected_;
       return;
     }
     ++processed_;
@@ -100,8 +119,24 @@ class Channel {
                key.camera_id, key.session_id, key.sequence, key.timestamp_ns,
                static_cast<int>(key.clock_domain), event.rule_id, event.track_id);
     }
-    if (!stream_ && snapshot_.empty()) return;
-    auto output = Render(frame, result.tracks, engine_.regions());
+    if (stream_ || !snapshot_.empty()) Publish(frame, result, received);
+    // 3. 输出完成指应用提交完毕。网络和解码耗时由客户端另测。
+    const auto delivered = Clock::now();
+    if (!timing_.Record({received, begin, detected, delivered})) {
+      throw std::runtime_error("invalid monotonic timing");
+    }
+    if (delivered - last_report_ >= 5s) {
+      Report();
+      last_report_ = delivered;
+    }
+  }
+
+  void Publish(const core::ImageFrame& frame, const analytics::Result& result,
+               Clock::time_point received) {
+    const double latency_ms =
+        std::chrono::duration<double, std::milli>(Clock::now() - received).count();
+    auto output = Render(frame, result.tracks, engine_.regions(), render_,
+                         {timing_.Fps(), latency_ms, result.events});
     if (!snapshot_.empty()) {
       if (!cv::imwrite(snapshot_, output)) throw std::runtime_error("snapshot failed");
       snapshot_.clear();
@@ -118,6 +153,7 @@ class Channel {
     cv::Mat image;
     uint64_t index = 0;
     while (!interrupted && video.read(image)) {
+      const auto received = Clock::now();
       if (image.type() != CV_8UC3) throw std::runtime_error("expected BGR");
       const size_t stride = image.cols * 3ULL;
       auto buffer = std::make_shared<core::Buffer>(stride * image.rows);
@@ -125,6 +161,8 @@ class Channel {
         std::memcpy(buffer->data() + stride * y, image.ptr(y), stride);
       }
       core::ImageFrame frame;
+      frame.receive_monotonic_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+          received.time_since_epoch()).count();
       frame.key = {camera_.camera_id, 1, index, index * 1000000000ULL / camera_.fps,
                    core::ClockDomain::kSensor};
       frame.width = image.cols;
@@ -145,7 +183,7 @@ class Channel {
     if (!device->Open(camera_).ok() ||
         !device->Start([&](auto frame) {
           if (queue.Push(std::move(frame)) == core::PushResult::kDroppedOldest) {
-            ++dropped_;
+            ++evicted_;
           }
         }).ok()) throw std::runtime_error("camera start failed");
     // 2. 即使持续断流也定期检查退出信号。
@@ -161,10 +199,14 @@ class Channel {
 
   camera::CameraConfig camera_;
   std::string file_, snapshot_;
+  RenderOptions render_;
+  TimingWindow timing_;
+  Clock::time_point last_report_{};
   analytics::Engine engine_;
   inference::Detector detector_;
   std::unique_ptr<Stream> stream_;
-  std::atomic<uint64_t> dropped_{0};
+  std::atomic<uint64_t> evicted_{0};
+  uint64_t rejected_ = 0;
   uint64_t processed_ = 0;
 };
 }  // namespace

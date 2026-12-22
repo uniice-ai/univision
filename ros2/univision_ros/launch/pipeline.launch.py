@@ -24,7 +24,12 @@ def _nodes(context):
         'Detection': {'model': value('model'), 'backend': value('backend')},
         'Tracking': {'rules': ParameterValue(value('rules'), value_type=str)},
         'Event': {},
-        'Visualization': {},
+        'Visualization': {
+            'sync_mode': value('sync_mode'),
+            'cache_capacity': int(value('cache_capacity')),
+            'timeout_ms': int(value('timeout_ms')),
+            'preview_ms': int(value('preview_ms')),
+        },
         'Diagnostics': {},
     }
     if value('url'):
@@ -62,6 +67,10 @@ def generate_launch_description():
         'frame_id': 'front_optical',
         'camera_info_url': '',
         'backend': 'onnx',
+        'sync_mode': 'exact',
+        'cache_capacity': '8',
+        'timeout_ms': '500',
+        'preview_ms': '0',
         'rules': 'events: []',
         'url': '',
     }

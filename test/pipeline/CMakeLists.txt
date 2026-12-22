@@ -1,4 +1,4 @@
-univision_test(univision_pipeline_test pipeline render_test.cc)
+univision_test(univision_pipeline_test pipeline render_test.cc timing_test.cc)
 
 option(UNIVISION_TEST_STREAM "Run external RTSP restart test" OFF)
 if(UNIVISION_TEST_STREAM)

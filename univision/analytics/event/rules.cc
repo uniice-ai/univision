@@ -266,6 +266,14 @@ Engine::Engine(const std::string& yaml, uint32_t max_missing)
   try {
     const auto root = YAML::Load(yaml);
     impl_->rules = Parse(root);
+    // 越线线段沿用已经验证过的原图坐标。
+    for (const auto& rule : impl_->rules) {
+      for (const auto& condition : rule.conditions) {
+        if (condition.type == "line_crossing") {
+          impl_->regions.push_back(condition.points);
+        }
+      }
+    }
     const auto regions = root["regions"];
     if (regions) {
       Require(regions.IsMap(), "expected named regions");

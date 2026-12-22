@@ -14,6 +14,7 @@ struct Point {
   float x, y;
 };
 
+// 绘制几何使用原图像素，两个点表示线段，三个及以上表示闭合区域。
 using Regions = std::vector<std::vector<Point>>;
 
 enum class State { kActive, kLost, kRemoved };

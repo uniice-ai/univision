@@ -38,3 +38,9 @@ events:
 ```
 
 硬件 SDK 只在对应 CMake 选项开启时进入构建。Jetson 需使用目标 JetPack 的 TensorRT 10 和多媒体插件。RK3588 使用 UNIVISION_WITH_RKNN 和 UNIVISION_WITH_RGA，当前 RGA 为主机内存同步缩放，RKNN 需单头输出，未覆盖任意量化模型或 DMA-BUF 零拷贝。两类板卡均未验证。
+
+### 每路可视化与延迟
+
+通道内的 `visualization` 支持 `enabled` 和 `renderer: opencv`。在 `draw` 下分别设置 bounding_box、class_name、confidence、track_id、trajectory、roi、event、fps、latency。后两项默认关闭，使回放截图可复现。通过 `style.font_scale` 和 `style.line_width` 调整文字和线宽。
+
+每 5 秒和退出时输出最近 512 个样本的 P50、P95、P99。延迟从本地收到帧开始，回放从解码完成开始，到处理和输出入队结束，不含网络传输。queue_evicted 记录队列淘汰，invalid_order 记录乱序。
