@@ -211,7 +211,7 @@ amd64 断网容器 `univision:dev-yolo-cpu-amd64`，Ultralytics 8.3.228、PyTorc
 
 - 11 项单元测试通过，覆盖数据分组、标注、路径和重复实验名。预训练 YOLOv8n 在 bus.jpg 检出行人。3 帧 MJPEG 输入生成 3 条 JSONL 和非空 MP4。
 - [冒烟脚本](../test/yolo/smoke.sh)用 4 张训练图、2 张验证图，96×96、batch 2、1 轮，生成 best.pt、last.pt 和单类 ONNX。PT 与 ONNX 预测各输出 2 条记录。
-- `univision:prod-cpu-amd64` 挂载导出模型和验证目录，C++ 回放 processed=2、dropped=0、skipped_images=0。合成数据只验证接口。未验证 RTX 训练或真实业务精度。
+- `univision:prod-cpu-amd64` 挂载导出模型和验证目录，C++ 回放 processed=2、dropped=0、skipped_images=0。合成数据只验证接口。本轮仅验证 CPU，后续 RTX 结果见下方自训模型逐框验证。
 
 ## 模块独立性与组合回放（2026-12-22）
 
@@ -343,3 +343,20 @@ CPU CTest 23 项通过，RTX 27 项通过，均含新增的消息分类单测。
 | TensorRT | zidane.jpg | 0.000122070 | 7.74860e-7 |
 
 最小构建 14 项、CPU 24 项、RTX 31 项通过。CPU、RTX 各跳过一项依赖外部 MediaMTX 的测试。覆盖 5 个匹配器单测、CUDA 两种通道布局、带偏移行跨度和缓冲区复用。参考框来自模型输出，不能用于评估业务集准确率。
+
+## 自训模型逐框验证
+
+[复现方法](../univision_yolo/README.md)和[测试设计](design/DES-0028.md)。Linux amd64 断网容器，设备为 i7-13700HX 和 RTX 5060 Laptop GPU。训练镜像 univision:dev-yolo-cpu-amd64（75a1a073b584）及 univision:dev-yolo-rtx-amd64（66897ad16359），Ultralytics 8.3.228，RTX 使用 PyTorch 2.8.0+cu128。C++ 工具在 univision:dev-cpu-amd64 中运行。
+
+两个实验各完成 1 轮，损失为有限值。RTX 日志报告 CUDA:0 和 GPU 显存使用量，args.yaml 记录设备 0。两端均生成 best.pt、last.pt、单类静态 ONNX 和 classes.txt。PT 与 Python ONNX 每张图匹配 1 个框。下表为 C++ 对同一实验 PT 结果的两图最大绝对误差。
+
+| 训练设备与实验 | C++ 后端 | 坐标（像素） | 置信度 |
+| --- | --- | ---: | ---: |
+| CPU smoke-1797934930-1 | ONNX Runtime | 0.0000152588 | 5.86733e-8 |
+| CPU smoke-1797934930-1 | TensorRT | 0.0000305176 | 2.42144e-8 |
+| RTX smoke-1797935180-1 | ONNX Runtime | 0.023201 | 7.79517e-7 |
+| RTX smoke-1797935180-1 | TensorRT | 0.0232086 | 7.51577e-7 |
+
+CPU 训练后的 TensorRT 检查由 RTX 开发容器额外执行。RTX 训练的 ONNX 和本机引擎还分别挂载到 b8e4b80e 的 CPU 与 RTX 运行镜像，两端各处理 2 图，跳过和丢弃均为 0，写出快照。每图检测 1 个低分框，未形成活跃轨迹。合成样本的 0.005 阈值只用于验证非空框传递，不据此判断业务精度。
+
+Python 单测 13 项通过，预训练单图对照仍匹配 5 框。无 GPU 时请求 RTX 和使用旧实验的空预测均被拒绝。C++ CPU 24 项、RTX 31 项通过，各跳过 1 项需要外部媒体服务的测试。

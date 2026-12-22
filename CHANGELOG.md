@@ -17,6 +17,7 @@ Add:
 10. 增加四路 1080p 离线回放测试，逐路核对帧序号、检测、跟踪和事件，并采样进程内存。
 11. RTSP 重启测试可指定 UDP，服务端、发布端和两个接收探针统一使用所选传输协议。
 12. 增加 YOLOv8n 逐框对照测试，覆盖 CPU、CUDA 预处理与 ONNX Runtime、TensorRT 的四种组合。
+13. 增加 CPU 和 RTX 训练到 C++ 检测的自动化验证，逐图对照 PT、ONNX 和本机生成的 TensorRT 引擎。
 
 Fix:
 1. 修复 V4L2 帧号回绕后跟踪器持续拒帧的问题，过滤重复和迟到的驱动缓冲。
@@ -41,6 +42,7 @@ Docs:
 12. 补充 [RTSP 断线重连测试指南](docs/design/DES-0025.md)和传输协议选择方法。
 13. 记录 [RTSP 断线时的调用栈、会话处理与复验方法](docs/design/DES-0026.md)。
 14. 记录 [PyTorch 参考框生成方法](docs/design/DES-0027.md)、模型摘要和最大绝对误差。
+15. 补充 [RTX 训练镜像构建与自训模型验证命令](univision_yolo/README.md)。
 
 ---
 

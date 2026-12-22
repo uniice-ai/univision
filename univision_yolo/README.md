@@ -12,7 +12,7 @@ docker run --rm -it --network none --name univision_test_cpu_amd64 \
   -u "$(id -u):$(id -g)" -v "$PWD:/workspace" univision:dev-yolo-cpu-amd64 bash
 ```
 
-准备脚本下载并校验 `model/yolov8n.pt`。已有文件校验失败时停止。以下 Python 和测试命令在容器的 /workspace 中执行。RTX 可尝试构建时加 `--build-arg TORCH_VARIANT=cu128` 并改用独立的 RTX 标签和容器名，运行时加 `--gpus all`，PT 训练和预测指定 `--device 0`。当前 ONNX Runtime 包使用 CPU。
+准备脚本下载并校验 `model/yolov8n.pt`。已有文件校验失败时停止。以下 Python 命令在容器的 /workspace 中执行。使用 RTX 时先按下文构建 cu128 镜像，容器加 `--gpus all`，PT 训练和预测指定 `--device 0`。Python ONNX Runtime 包使用 CPU。
 
 ## 数据与训练
 
@@ -48,6 +48,19 @@ bash test/yolo/smoke.sh
 ```
 
 冒烟测试生成 6 张合成图片，完成一轮训练、导出和两种格式预测。最后一行是实验名，C++ 回放时使用 dataset/实验名/images/val 和 model/my_train/实验名-export/model.onnx。数据和实验结果留在本地，不随 Git 提交。
+
+## CPU 和 RTX 训练到 C++ 回放
+
+从宿主机仓库根目录执行以下 Docker 编排命令。先准备上文的 CPU 镜像和初始权重，并在[开发容器](../docs/wiki/deployment.md)构建 C++ 工具。CPU 需要开启 OpenCV、ONNX、UNIVISION_BUILD_TESTS、UNIVISION_TEST_REPLAY。RTX 还需开启 CUDA、TensorRT 和 UNIVISION_BUILD_EXAMPLES，生成 detection_parity 与 convert_model。
+
+```bash
+bash test/yolo/verify_training.sh cpu
+docker build -f docker/Dockerfile.yolo --build-arg TORCH_VARIANT=cu128 \
+  -t univision:dev-yolo-rtx-amd64 .
+bash test/yolo/verify_training.sh rtx
+```
+
+RTX 路径在 GPU 0 上执行单轮训练和 PT 预测，然后在 CPU 导出 ONNX，最后用 C++ ONNX Runtime 和 TensorRT 对照 PT 参考框。末行输出 PASS、平台和实验名。合成样本专用阈值为 0.005，仅检查非空框传递。部署默认阈值仍为 0.25。详见[设备选择与验收方法](../docs/design/DES-0028.md)。
 
 ## YOLOv8n 与 YOLOv8s 兼容性
 
