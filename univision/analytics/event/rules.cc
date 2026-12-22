@@ -83,6 +83,13 @@ bool Inside(const std::vector<Point>& polygon, Point p) {
   return inside;
 }
 
+// 单目标空间规则与区域计数必须使用同一个原图观测点。
+Point Position(const Track& track) {
+  if (!track.trajectory.empty()) return track.trajectory.back();
+  const auto& box = track.box;
+  return {box.x + box.width / 2, box.y + box.height / 2};
+}
+
 struct Memory {
   std::optional<uint64_t> entered;
   std::optional<Point> previous;
@@ -96,6 +103,7 @@ struct Condition {
   std::vector<Point> points;
   std::string direction;
   uint64_t threshold = 0;
+  bool count_met = false;  // 仅 object_count 使用，每帧在遍历目标前刷新。
 
   bool Crossed(Point p, Memory& mem) const {
     const Point a = points[0], b = points[1];
@@ -123,8 +131,8 @@ struct Condition {
            (direction == "both" || (direction == "positive") == (side > 0));
   }
 
-  bool Evaluate(const Track* track, size_t count, uint64_t now, Memory& mem) const {
-    if (type == "object_count") return count >= threshold;
+  bool Evaluate(const Track* track, uint64_t now, Memory& mem) const {
+    if (type == "object_count") return count_met;
     if (type == "object_lost") return track->state == State::kLost;
     if (type == "object_disappear") return track->state == State::kRemoved;
     if (track->state != State::kActive) {
@@ -132,10 +140,7 @@ struct Condition {
       return false;
     }
     if (type == "object_appear") return true;
-    const auto& box = track->box;
-    const Point p = track->trajectory.empty()
-                        ? Point{box.x + box.width / 2, box.y + box.height / 2}
-                        : track->trajectory.back();
+    const Point p = Position(*track);
     if (type == "line_crossing") return Crossed(p, mem);
     if (!Inside(points, p)) {
       if (mem.entered) mem.exited = true;
@@ -191,7 +196,7 @@ struct Rule {
     }
   }
 
-  void Check(const core::FrameKey& key, const Track* track, size_t count,
+  void Check(const core::FrameKey& key, const Track* track,
              std::vector<Event>& events) {
     const uint64_t target = track ? track->id : 0;
     auto& gate = gates[target];
@@ -206,7 +211,7 @@ struct Rule {
     bool hit = all;
     bool sustained = all;
     for (size_t i = 0; i < conditions.size(); ++i) {
-      bool value = conditions[i].Evaluate(track, count, key.timestamp_ns, gate.memory[i]);
+      bool value = conditions[i].Evaluate(track, key.timestamp_ns, gate.memory[i]);
       hit = all ? hit && value : hit || value;
       if (conditions[i].type == "line_crossing") value = false;
       sustained = all ? sustained && value : sustained || value;
@@ -226,18 +231,31 @@ struct Rule {
                       track ? track->box.score : 0.f, {}});
   }
 
+  bool MeetsCount(const Condition& condition, const std::vector<Track>& tracks) const {
+    uint64_t count = 0;
+    for (const auto& track : tracks) {
+      if (track.state != State::kActive || !Selected(track)) continue;
+      if (!condition.points.empty() && !Inside(condition.points, Position(track))) continue;
+      if (++count >= condition.threshold) return true;
+    }
+    return false;
+  }
+
   void Apply(const core::FrameKey& key, Result& result) {
     if (source && *source != key.camera_id) return;
-    const auto count = std::count_if(result.tracks.begin(), result.tracks.end(),
-                                    [&](const Track& t) {
-      return t.state == State::kActive && Selected(t);
-    });
+    // 1. 每个计数条件每帧只计算一次，组合规则逐目标判断时复用结果。
+    for (auto& condition : conditions) {
+      if (condition.type == "object_count") {
+        condition.count_met = MeetsCount(condition, result.tracks);
+      }
+    }
+    // 2. 纯计数共享一个触发状态，含目标条件时仍按轨迹独立确认。
     if (!per_track) {
-      Check(key, nullptr, count, result.events);
+      Check(key, nullptr, result.events);
       return;
     }
     for (const auto& t : result.tracks) {
-      Check(key, &t, count, result.events);
+      Check(key, &t, result.events);
       if (t.state == State::kRemoved) gates.erase(t.id);
     }
   }
@@ -265,7 +283,11 @@ void AddCondition(const YAML::Node& root, const YAML::Node& item, Rule& rule) {
     return;
   }
   if (c.type == "object_count") {
-    CheckKeys(item, {"type", "minimum"});
+    CheckKeys(item, {"type", "minimum", "region"});
+    if (const auto region = item["region"]) {
+      Require(region.IsScalar() && !region.Scalar().empty(), "invalid count region");
+      c.points = Points(root["regions"][region.Scalar()], false);
+    }
     c.threshold = item["minimum"].as<uint32_t>();
     Require(c.threshold > 0, "invalid count");
   } else if (c.type == "region_enter" || c.type == "region_exit" ||

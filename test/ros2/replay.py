@@ -116,9 +116,16 @@ class ReplayTest(unittest.TestCase):
             node.create_subscription(message, topic, results.append, qos)
 
         directory = Path(get_package_prefix('univision_ros')) / 'lib/univision_ros'
-        rules = ('events: [{id: 1, name: person, conditions: {operator: AND, '
+        rules = ('{regions: {left: [[0,0],[400,0],[400,1080],[0,1080]]}, '
+                 'events: [{id: 1, name: person, conditions: {operator: AND, '
                  'rules: [{type: class_filter, classes: [0]}, '
-                 '{type: object_appear}]}}]')
+                 '{type: object_appear}]}}, '
+                 '{id: 2, name: crowd, conditions: {operator: AND, '
+                 'rules: [{type: class_filter, classes: [0]}, '
+                 '{type: object_count, region: left, minimum: 2}]}}, '
+                 '{id: 3, name: overflow, conditions: {operator: AND, '
+                 'rules: [{type: class_filter, classes: [0]}, '
+                 '{type: object_count, region: left, minimum: 3}]}}]}')
         parameters = {
             'detection': ['--ros-args', '-p', 'model:=model/yolov8n.onnx',
                           '-p', 'preprocess:=cpu'],
@@ -153,15 +160,21 @@ class ReplayTest(unittest.TestCase):
         people = {track.id for track in tracks[0].detections
                   if track.results[0].hypothesis.class_id == '0'}
         self.assertEqual(len(people), 3)
-        self.assertEqual(len(events), 3)
-        self.assertEqual({event.track_ids[0] for event in events}, people)
-        self.assertEqual(len({event.event_id for event in events}), 3)
+        self.assertEqual(len(events), 4)
+        self.assertEqual(len({event.event_id for event in events}), 4)
         for event in events:
             self.assertEqual(event.key, frame.key)
-            self.assertEqual(event.event_name, 'person')
+        individuals = [event for event in events if event.event_name == 'person']
+        self.assertEqual({event.track_ids[0] for event in individuals}, people)
+        # 左区只有两人。纯计数消息不能关联任一条个人轨迹。
+        crowds = [event for event in events if event.event_name == 'crowd']
+        self.assertEqual(len(crowds), 1)
+        self.assertEqual(crowds[0].rule_id, '2')
+        self.assertFalse(crowds[0].track_ids)
+        self.assertFalse(crowds[0].class_names)
         self.assertEqual(len(images[0].data), len(frame.image.data))
         self.assertNotEqual(images[0].data, frame.image.data)
-        print('bus.jpg: 5 detections, 4 tracks, 3 person events, 1 annotated image')
+        print('bus.jpg: 5 detections, 4 tracks, 3 person events, 1 crowd event, 1 annotated image')
 
 
 if __name__ == '__main__':

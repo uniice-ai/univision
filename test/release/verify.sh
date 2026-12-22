@@ -45,7 +45,7 @@ while IFS='=' read -r package version; do
 done </runtime.lock
 dpkg-query -W -f='${binary:Package}=${Version}\n'
 sha256sum bin/univision lib/*.so* config/*.yaml dataset/images/bus.jpg
-for name in camera directory video replay; do test -s "config/$name.yaml"; done
+for name in camera directory video replay region-count; do test -s "config/$name.yaml"; done
 config=config/replay.yaml
 if [[ $1 == rtx ]]; then
   sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/;s/preprocess: auto/preprocess: cuda/' "$config" >build/rtx.yaml
@@ -69,5 +69,14 @@ grep -Fq 'processed=1 dropped=0' build/replay.log
 test -s build/annotated.jpg
 [[ $(wc -l <build/events.jsonl) == 3 ]]
 [[ $(grep -c '"rule_id":1,' build/events.jsonl) == 3 ]]
+# 4. 直接验证随镜像交付的区域计数配置，右区未达阈值不得触发。
+region=config/region-count.yaml
+if [[ $1 == rtx ]]; then
+  sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/' "$region" >build/region.yaml
+  region=build/region.yaml
+fi
+timeout 60 ./bin/univision "$region"
+[[ $(wc -l <build/region-count.jsonl) == 1 ]]
+grep -Fq '"rule_id":101,"track_id":0,"name":"left_crowd"' build/region-count.jsonl
 echo "PASS $1 $2"
 CHECK

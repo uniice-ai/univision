@@ -360,3 +360,7 @@ CPU CTest 23 项通过，RTX 27 项通过，均含新增的消息分类单测。
 CPU 训练后的 TensorRT 检查由 RTX 开发容器额外执行。RTX 训练的 ONNX 和本机引擎还分别挂载到 b8e4b80e 的 CPU 与 RTX 运行镜像，两端各处理 2 图，跳过和丢弃均为 0，写出快照。每图检测 1 个低分框，未形成活跃轨迹。合成样本的 0.005 阈值只用于验证非空框传递，不据此判断业务精度。
 
 Python 单测 13 项通过，预训练单图对照仍匹配 5 框。无 GPU 时请求 RTX 和使用旧实验的空预测均被拒绝。C++ CPU 24 项、RTX 31 项通过，各跳过 1 项需要外部媒体服务的测试。
+
+## 区域计数与告警
+
+Linux amd64 Docker，univision:dev-cpu-amd64 和 univision:ros2-amd64。最小构建 14 项、CPU 24 项、RTX 31 项通过，CPU 和 RTX 各跳过一项需要外部服务的 RTSP 重启测试。新增 5 个 RegionCount 用例。ONNX Runtime 与 TensorRT 回放 bus.jpg，左右区域阈值均为 2，仅左区产生一条规则 101 事件，轨迹号 0。Humble CTest 3/3、同步和四节点回放通过，3 条个人事件与 1 条区域事件共享原帧键，区域事件不携带轨迹和类别列表。详见[区域计数设计](design/DES-0029.md)。
