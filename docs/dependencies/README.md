@@ -55,3 +55,17 @@ ByteTrack 为算法参考，使用已导出的 YOLOv8n 权重，无需训练。�
 ## 版本信息
 
 [版本模块](../../univision/version/README.md) 随主仓维护，采用目录内的 MIT 许可。开发镜像中 Bash、Git 和基础命令行工具供手动生成快照使用。CMake 仅依赖源码和可选快照，发布阶段不复制 Git 仓库。主程序静态链接版本组件，文件摘要查询依赖 Linux /proc/self/exe。发布镜像入口固定为 ./bin/univision，默认配置路径可由 -v 替换。
+
+## A1 直接依赖和许可
+
+开发与测试共用 amd64 镜像 `univision:dev-cpu-amd64`。以下为其 dpkg 实测版本。上游源码版本、地址与 SHA-256 见[清单](../../third_libs/common.tsv)。表内列主库许可，具体文件保留上游声明。
+
+| 库 | Ubuntu 22.04 开发包版本 | 上游许可 |
+| --- | --- | --- |
+| fmt | 8.1.1+ds1-2 | [MIT 及嵌入例外](../../third_libs/fmt/LICENSE.rst) |
+| spdlog | 1:1.9.2+ds-0.2 | [MIT](../../third_libs/spdlog/LICENSE) |
+| yaml-cpp | 0.7.0+dfsg-8build1 | [MIT](../../third_libs/yaml-cpp/LICENSE) |
+| GoogleTest | 1.11.0-3 | [BSD-3-Clause](../../third_libs/googletest/LICENSE) |
+| Google Benchmark | 1.6.1-1 | [Apache-2.0](../../third_libs/benchmark/LICENSE) |
+
+开发与测试使用同一基础镜像摘要。选择 UNIVISION_SOURCE_DEPS 时五个库均从主仓的固定源码编译，运行镜像不包含测试和基准。系统传递依赖随安全更新变化。

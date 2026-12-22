@@ -2,6 +2,8 @@
 
 2026-12-22 首次归档。主仓已含 Core 源码和容器配置，构建、运行与验收状态以实际证据为准。
 
+[版本档案](releases/README.md) · [变更记录](../CHANGELOG.md)
+
 [当前流水线](wiki/pipeline.md) · [容器部署](wiki/deployment.md) · [验证记录](validation.md)
 
 | 阅读目的 | 入口 |
