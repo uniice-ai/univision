@@ -1,4 +1,5 @@
 #include "univision/pipeline/render.h"
+#include "univision/analytics/analytics.h"
 
 #include <gtest/gtest.h>
 

@@ -1,4 +1,4 @@
-#include "univision/analytics/analytics.h"
+#include "univision/analytics/event/rules.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +12,8 @@
 #include <utility>
 
 #include <yaml-cpp/yaml.h>
+
+#include "univision/analytics/tracking/validation.h"
 
 namespace uniice::vision::analytics {
 namespace {
@@ -130,7 +132,10 @@ struct Condition {
       return false;
     }
     if (type == "object_appear") return true;
-    const Point p = track->trajectory.back();
+    const auto& box = track->box;
+    const Point p = track->trajectory.empty()
+                        ? Point{box.x + box.width / 2, box.y + box.height / 2}
+                        : track->trajectory.back();
     if (type == "line_crossing") return Crossed(p, mem);
     if (!Inside(points, p)) {
       if (mem.entered) mem.exited = true;
@@ -348,17 +353,15 @@ std::vector<Rule> Parse(const YAML::Node& root) {
 
 }  // namespace
 
-struct Engine::Impl {
-  std::unique_ptr<ITracker> tracker;
+struct EventRules::Impl {
   Regions regions;
   std::map<int, std::string> labels;
   std::vector<Rule> rules;
   std::optional<core::FrameKey> previous;
 };
 
-Engine::Engine(const std::string& yaml, uint32_t max_missing)
+EventRules::EventRules(const std::string& yaml)
     : impl_(std::make_unique<Impl>()) {
-  impl_->tracker = MakeByteTracker(max_missing);
   try {
     const auto root = YAML::Load(yaml);
     impl_->rules = Parse(root);
@@ -391,29 +394,52 @@ Engine::Engine(const std::string& yaml, uint32_t max_missing)
   }
 }
 
-Engine::~Engine() = default;
+EventRules::~EventRules() = default;
 
-const Regions& Engine::regions() const { return impl_->regions; }
+const Regions& EventRules::regions() const { return impl_->regions; }
 
-void Engine::Reset() {
-  impl_->tracker->Reset();
+void EventRules::Reset() {
   impl_->previous.reset();
   for (auto& rule : impl_->rules) rule.gates.clear();
 }
 
-Result Engine::Update(const core::FrameKey& key,
-                      const std::vector<core::Detection>& boxes) {
-  Result result = impl_->tracker->Update(key, boxes);
-  if (!result.accepted) return result;
+Result EventRules::Update(const core::FrameKey& key,
+                          std::vector<Track> tracks) {
+  // 1. 整帧预检。即使来自更新的会话，非法输入也不能清空旧会话。
   const auto& previous = impl_->previous;
+  if (previous && !internal::Advances(*previous, key)) return {};
+  std::set<uint64_t> ids;
+  for (const auto& track : tracks) {
+    if (track.id == 0 || !ids.insert(track.id).second ||
+        !internal::ValidBox(track.box)) return {};
+    if (track.state != State::kActive && track.state != State::kLost &&
+        track.state != State::kRemoved) return {};
+    if (!track.trajectory.empty()) {
+      const Point point = track.trajectory.back();
+      if (!std::isfinite(point.x) || !std::isfinite(point.y)) return {};
+    }
+  }
+
+  // 2. 输入是完整快照。缺席目标的历史不能跨帧继承，也不推断为消失。
+  Result result{true, std::move(tracks), {}};
   for (auto& rule : impl_->rules) {
     if (previous && previous->session_id != key.session_id) {
       rule.gates.clear();
     } else if (previous && key.sequence - previous->sequence > 1) {
       rule.OnGap(previous->timestamp_ns);
     }
+    if (rule.per_track) {
+      for (auto it = rule.gates.begin(); it != rule.gates.end();) {
+        if (ids.count(it->first)) {
+          ++it;
+        } else {
+          it = rule.gates.erase(it);
+        }
+      }
+    }
     rule.Apply(key, result);
   }
+  // 3. 规则均处理完毕后提交帧号，补全事件类别名。
   for (auto& event : result.events) {
     if (!event.track_id) continue;
     const auto label = impl_->labels.find(event.class_id);

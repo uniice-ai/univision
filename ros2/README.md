@@ -99,7 +99,9 @@ MAKEFLAGS=-j4 colcon --log-base build/ros2/log build --base-paths ros2 \
     -DONNX_INCLUDE="$sdk/include" -DONNX_LIBRARY="$sdk/lib/libonnxruntime.so" \
     -Dfastcdr_DIR=/opt/ros/humble/lib/cmake/fastcdr
 source build/ros2/install/setup.bash
-LD_LIBRARY_PATH="$sdk/lib:$LD_LIBRARY_PATH" python3 test/ros2/replay.py
+export LD_LIBRARY_PATH="$sdk/lib:$LD_LIBRARY_PATH"
+ctest --test-dir build/ros2/build/univision_ros --output-on-failure
+python3 test/ros2/replay.py
 ```
 
 在 univision:ros2-amd64 断网容器中，检测、跟踪、可视化和事件四个独立节点只接收一次测试帧。默认传输配置下未收到检测结果，测试改用同容器 Fast DDS 共享内存，每参与者配置 8 MiB，运行结束自动清理临时 XML。实测收到 5 个检测框、4 条轨迹、3 个对应不同人员轨迹的事件和 1 张绘制后图像，Header 与事件采集键核对通过。该配置仅用于本地进程间通信，未覆盖跨主机传输和相机采集。

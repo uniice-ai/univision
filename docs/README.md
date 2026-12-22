@@ -9,6 +9,7 @@
 | 阅读目的 | 入口 |
 | --- | --- |
 | 微调 YOLO 并部署 | [需求拆分](req/REQ-0016.md) · [设计](design/DES-0016.md) · [操作指南](../univision_yolo/README.md) |
+| 独立链接跟踪、事件、绘制和推流 | [模块边界](req/REQ-0017.md) · [链接与输入约定](design/DES-0017.md) |
 | 核对最初建议与示例 | [用户提供的实施计划原文](req/sources/original-plan.md)，2026-12-22 收到，未标版本 |
 | 查目标、边界和验收证据 | [REQ-0001 总体需求](req/REQ-0001.md) |
 | 复现相机稳定性验证 | [无设备检查与实机长测](wiki/camera-soak.md) |

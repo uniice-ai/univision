@@ -1,3 +1,5 @@
 if(UNIVISION_BUILD_TESTS)
   univision_test(univision_analytics_test analytics analytics_test.cc event_regression_test.cc)
+  univision_test(univision_tracking_test tracking tracker_test.cc)
+  univision_test(univision_event_test event rules_only_test.cc)
 endif()
