@@ -2,6 +2,21 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v1.0.0-alpha] - 2026-12-22
+
+Add:
+1. 新增连续回放检查，核对逐帧检测和轨迹、事件去重、延迟、丢帧与 RSS。
+
+Fix:
+1. Linux ROS 2 节点在链接时检查未解析符号，提前发现旧对象引用过期接口的问题。
+2. 将 Jetson 与 RK3588 配置纳入 Docker 构建上下文。
+
+Docs:
+1. 增加[贡献流程](CONTRIBUTING.md)、[发布检查表](docs/releases/checklist.md)与[资源采样记录](docs/validation.md)。
+2. 记录[多平台集成预览的验证结果和兼容限制](docs/releases/v1.0.0-alpha.md)。
+
+---
+
 [v0.9.0-beta] - 2026-12-22
 
 Add:

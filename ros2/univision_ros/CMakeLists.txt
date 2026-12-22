@@ -11,6 +11,10 @@ set(UNIVISION_WITH_OPENCV ON CACHE BOOL "Build the rendering pipeline")
 add_subdirectory(../.. vision)
 
 add_library(nodes SHARED src/nodes.cc)
+# 切换源码快照后旧对象可能仍引用过期 ABI，链接时报告，避免首帧才崩溃。
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_options(nodes PRIVATE "LINKER:--no-undefined")
+endif()
 ament_target_dependencies(nodes ${deps})
 target_link_libraries(nodes univision::pipeline univision::camera
   univision::analytics univision::inference ${OpenCV_LIBS})

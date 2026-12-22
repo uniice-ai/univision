@@ -16,3 +16,7 @@
 
 - [V4L2 缓冲区使用权](../../docs/notes/media/capture-ownership.md)适用 Linux MMAP，2026-12-22 核对内核接口。更换内存模型后复核。
 - [实时推流背压](../../docs/notes/media/live-backpressure.md)适用 GStreamer 1.20 及以上，2026-12-22 核对 appsrc 和 queue。更换插件或要求无损录像时复核。
+
+## Linux 工程
+
+- [共享库符号与增量构建](../../docs/notes/linux/shared-library-link.md)适用 GNU ld 和 CMake 3.22，2026-12-22 核对。切换链接器或插件加载方式时复核。
