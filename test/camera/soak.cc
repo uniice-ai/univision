@@ -43,12 +43,19 @@ long ResidentKiB() {
   return -1;
 }
 
-void Report(const CaptureStats& stats, Clock::time_point start,
+void Report(const CaptureStats& stats, const CameraStats& device,
+            Clock::time_point start,
             Clock::time_point now) {
   const double elapsed = Seconds(now - start).count();
   std::cout << "elapsed_s=" << elapsed << " frames=" << stats.frames
             << " fps=" << stats.Fps() << " missing=" << stats.missing
             << " invalid=" << stats.invalid << " reconnects=" << stats.reconnects
+            << " delivered=" << device.delivered
+            << " invalid_frames=" << device.invalid_frames
+            << " invalid_sequence=" << device.invalid_sequence
+            << " pool_exhausted=" << device.pool_exhausted
+            << " disconnects=" << device.disconnects
+            << " last_recovery_ms=" << device.last_recovery_ms
             << " payload_mbps=" << (elapsed > 0 ? stats.bytes * 8e-6 / elapsed : 0)
             << " max_gap_s=" << stats.max_gap_s
             << " silence_s=" << (stats.frames ? stats.Silence(now) : elapsed)
@@ -85,7 +92,7 @@ int Run(const CameraConfig& config, std::chrono::seconds duration) {
         std::lock_guard<std::mutex> guard(lock);
         snapshot = stats;
       }
-      Report(snapshot, start, Clock::now());
+      Report(snapshot, camera->GetStats(), start, Clock::now());
       next += 60s;
     }
     std::this_thread::sleep_for(100ms);
@@ -96,7 +103,7 @@ int Run(const CameraConfig& config, std::chrono::seconds duration) {
                          camera->GetStatus() == CameraStatus::kStreaming;
   const auto closed = camera->Close();
   const auto end = Clock::now();
-  Report(stats, start, end);
+  Report(stats, camera->GetStats(), start, end);
   if (cancelled) return 130;
   return completed && closed.ok() && camera->GetStatus() == CameraStatus::kClosed &&
                  stats.frames && !stats.invalid && stats.Silence(end) <= 3

@@ -190,3 +190,9 @@ FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/test/ros2/heartbeat_200ms.xml" python3 test
 - duration_ns 为从首次到末次真实观测的纳秒差值。失踪期间不延长，恢复后包含中间的时间差。
 
 在已加载工作区的 Humble 测试容器中执行 `python3 test/ros2/track_state.py`，逐帧对照新旧话题。
+
+## 实时相机采集诊断
+
+设备模式的 camera_node 每秒在 /diagnostics 发布一条 DiagnosticArray，状态名为 `univision/capture/<camera_id>`，hardware_id 沿用 frame_id。使用 `ros2 topic echo /diagnostics` 按名称筛选。设备 streaming 为 OK，recovering 为 WARN，error 为 ERROR。历史断流计数在恢复后保留。目录和视频回放不启动设备诊断定时器。
+
+诊断包含采集拒绝原因、会话号、断流与恢复次数、末次恢复耗时、发布队列深度和峰值、淘汰及发布异常次数。详见[指标口径](../docs/design/DES-0020.md)。诊断采样无需新图像，仍依赖执行器调度。

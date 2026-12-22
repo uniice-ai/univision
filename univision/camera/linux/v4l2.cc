@@ -19,6 +19,7 @@ namespace {
 
 using core::ErrorCode;
 using core::PixelFormat;
+using internal::Rejection;
 using Clock = std::chrono::steady_clock;
 
 struct Format {
@@ -100,41 +101,16 @@ class V4L2Source final : public internal::Source {
     if (!(event.revents & POLLIN)) return false;
     auto buffer = CaptureBuffer();
     if (!Control(VIDIOC_DQBUF, &buffer)) return errno == EAGAIN;
-    if (buffer.index >= mappings_.size()) return false;
-
-    // 2. 只对完整帧判序。重复、乱序和回绕前的迟到帧也必须归还驱动。
-    const Mapping& mapping = mappings_[buffer.index];
-    if (!(buffer.flags & V4L2_BUF_FLAG_ERROR) && buffer.bytesused &&
-        buffer.bytesused >= min_size_ && buffer.bytesused <= mapping.length &&
-        buffer.bytesused <= size_ && buffer.timestamp.tv_sec >= 0 &&
-        buffer.timestamp.tv_usec >= 0 && buffer.timestamp.tv_usec < 1000000) {
-      const auto sequence = sequence_.Extend(buffer.sequence);
-      if (!sequence) return Control(VIDIOC_QBUF, &buffer);
-      // 3. 按实际有效长度复制，池耗尽时丢弃当前帧并保留序号间隔。
-      last_frame_ = Clock::now();
-      if (auto bytes = pool_->TryAcquire()) {
-        std::memcpy(bytes->data(), mapping.address, buffer.bytesused);
-        auto image = std::make_shared<core::ImageFrame>();
-        image->key = {config_.camera_id, session, *sequence,
-                      buffer.timestamp.tv_sec * 1000000000ULL +
-                          buffer.timestamp.tv_usec * 1000ULL,
-                      (buffer.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) ==
-                              V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC
-                          ? core::ClockDomain::kMonotonic
-                          : core::ClockDomain::kUnknown};
-        image->receive_monotonic_ns =
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                last_frame_.time_since_epoch()).count();
-        image->width = config_.width;
-        image->height = config_.height;
-        image->format = config_.format;
-        image->buffer = std::move(bytes);
-        image->planes.push_back({0, stride_, buffer.bytesused});
-        *frame = std::move(image);
-      }
+    if (buffer.index >= mappings_.size()) {
+      Reject(Rejection::kInvalidFrame);
+      return false;
     }
-    // 4. 归还驱动缓冲后才能发布，归还失败则丢弃本帧并重建设备。
-    return Control(VIDIOC_QBUF, &buffer);
+
+    // 2. 复制和拒绝共用归还路径。归还失败时丢弃已复制的帧并重建设备。
+    auto copied = CopyFrame(session, buffer);
+    if (!Control(VIDIOC_QBUF, &buffer)) return false;
+    *frame = std::move(copied);
+    return true;
   }
 
   void Reset() override {
@@ -148,6 +124,48 @@ class V4L2Source final : public internal::Source {
   }
 
  private:
+  core::FrameConstPtr CopyFrame(std::uint64_t session, const v4l2_buffer& buffer) {
+    // 1. 完整性、序号和池容量分开检查，一帧只记一个拒绝原因。
+    const Mapping& mapping = mappings_[buffer.index];
+    if ((buffer.flags & V4L2_BUF_FLAG_ERROR) || !buffer.bytesused ||
+        buffer.bytesused < min_size_ || buffer.bytesused > mapping.length ||
+        buffer.bytesused > size_ || buffer.timestamp.tv_sec < 0 ||
+        buffer.timestamp.tv_usec < 0 || buffer.timestamp.tv_usec >= 1000000) {
+      Reject(Rejection::kInvalidFrame);
+      return {};
+    }
+    const auto sequence = sequence_.Extend(buffer.sequence);
+    if (!sequence) {
+      Reject(Rejection::kInvalidSequence);
+      return {};
+    }
+    // 2. 池耗尽时驱动仍在产帧，更新超时基准，避免误判设备断流。
+    last_frame_ = Clock::now();
+    auto bytes = pool_->TryAcquire();
+    if (!bytes) {
+      Reject(Rejection::kPoolExhausted);
+      return {};
+    }
+    std::memcpy(bytes->data(), mapping.address, buffer.bytesused);
+    auto image = std::make_shared<core::ImageFrame>();
+    image->key = {config_.camera_id, session, *sequence,
+                  buffer.timestamp.tv_sec * 1000000000ULL +
+                      buffer.timestamp.tv_usec * 1000ULL,
+                  (buffer.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) ==
+                          V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC
+                      ? core::ClockDomain::kMonotonic
+                      : core::ClockDomain::kUnknown};
+    image->receive_monotonic_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            last_frame_.time_since_epoch()).count();
+    image->width = config_.width;
+    image->height = config_.height;
+    image->format = config_.format;
+    image->buffer = std::move(bytes);
+    image->planes.push_back({0, stride_, buffer.bytesused});
+    return image;
+  }
+
   bool Control(unsigned long request, void* value) {
     int result;
     do {
