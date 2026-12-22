@@ -17,11 +17,8 @@ fetch() {
     mv "$work/archive" "$path"
   fi
   echo "$sha  $path" | sha256sum -c -
-  if [[ ! -d "$name" ]]; then
-    mkdir "$work/src"
-    tar --no-same-owner --strip-components=1 -xf "$path" -C "$work/src"
-    mv -T "$work/src" "$name"
-  fi
+  mkdir -p "$name"
+  tar --no-same-owner --skip-old-files --strip-components=1 -xf "$path" -C "$name"
 }
 
 for manifest in common.tsv inference.tsv; do
