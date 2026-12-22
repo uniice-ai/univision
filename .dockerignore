@@ -16,3 +16,5 @@
 !build/sdk/ort.tgz
 !config/replay.yaml
 !config/camera.yaml
+!config/jetson.yaml
+!config/rk3588.yaml
