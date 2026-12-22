@@ -240,3 +240,11 @@ Humble 在同一修复分支重建后，CTest 3/3、帧同步与 ONNX 节点回�
 输入为 bus.jpg，模型输入 640×640。univision:dev-yolo-cpu-amd64 中 YOLOv8n、YOLOv8s 的 PT 和静态 FP32 ONNX 各有 5 个框匹配，按[指南](../univision_yolo/README.md)使用 1 像素和 0.001 置信度容差。univision:check-cpu-amd64（bc088eb404d1）分别检出 5 个目标，均处理 1 帧、丢弃 0 帧，快照非空。首次运行只读根文件系统时缺少可写日志目录，补充独立临时挂载后两种模型均通过。该结果仅覆盖固定样图和 CPU ONNX 后端。
 
 同一提交的 CPU 和 RTX 检查镜像也通过原有发布脚本，分别使用默认 YOLOv8n ONNX 和 TensorRT 引擎。
+
+## 独立模式事件与日志（2026-12-22）
+
+[UV-076 至 UV-078](req/REQ-0019.md) 在 Linux amd64 断网容器验证。使用 univision:dev-cpu-amd64，Release、OpenCV、ONNX、测试与回放开启。CPU 系统依赖和 UNIVISION_SOURCE_DEPS=ON 两种构建各 20/20。映射 RTX 5060 并开启 TensorRT、CUDA 后 21/21。univision:ros2-amd64 中 Humble CTest 3/3、帧同步及 ONNX 回放通过。
+
+- [双路回放](../test/pipeline/replay.py)将 event 日志设为 error，仍取得 6 条 JSON 记录。再次运行连续确认场景追加 3 条，原有记录不变。缺失父目录、错误字段和容量验证失败时程序非零退出。
+- [队列测试](../test/pipeline/event_output_test.cc)覆盖临时失败后按序提交、满载等待、消费者失败时唤醒、重试耗尽、残缺尾行与特殊字符。未模拟物理断电。
+- [日志测试](../test/common/log/log_test.cc)在轮转阻塞时注入普通消息与刷新请求，确认 4 条高等级消息均保留。单独压满高等级队列后，关闭仍可查询溢出计数。

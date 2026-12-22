@@ -17,6 +17,7 @@
 #include "univision/pipeline/stream/nvenc.h"
 #endif
 
+#define UNIVISION_LOG_MODULE "stream"
 #define UNIVISION_LOG_DISABLE_SHORT_MACROS
 #include "univision/common/log/log.h"
 #include "univision/pipeline/stream/encoder_chain.h"

@@ -19,7 +19,7 @@ if(NVENC_FOUND)
   target_compile_definitions(univision_stream PRIVATE UV_FFMPEG_NVENC)
 endif()
 
-univision_library(pipeline pipeline.cc diagnostics/window.cc)
+univision_library(pipeline pipeline.cc diagnostics/window.cc event/outbox.cc event/jsonl.cc)
 target_link_libraries(univision_pipeline
   PUBLIC univision::analytics univision::visualization univision::stream ${OpenCV_LIBS}
   PRIVATE univision::camera univision::replay univision::detection yaml-cpp)

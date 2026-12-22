@@ -16,11 +16,13 @@
 #include "univision/camera/camera.h"
 #include "univision/camera/replay.h"
 #include "univision/common/concurrency/bounded_queue.h"
+#define UNIVISION_LOG_MODULE "pipeline"
 #include "univision/common/log/log.h"
 #include "univision/detection/detector.h"
 #include "univision/image/opencv.h"
 #include "univision/pipeline/camera_options.h"
 #include "univision/pipeline/diagnostics/window.h"
+#include "univision/pipeline/event/outbox.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
 #include "univision/pipeline/stream/options.h"
@@ -36,8 +38,8 @@ void Interrupt(int) { interrupted = true; }
 // 每路实例独占推理会话和规则状态，不跨路比较时间戳。
 class Channel {
  public:
-  explicit Channel(const YAML::Node& node)
-      : render_(ReadRenderOptions(node)),
+  Channel(const YAML::Node& node, EventOutbox* events)
+      : events_(events), render_(ReadRenderOptions(node)),
         engine_(node["rules"] ? YAML::Dump(node["rules"]) : "events: []",
                 node["max_missing"] ? node["max_missing"].as<uint32_t>() : 30) {
     camera_.camera_id = node["id"].as<uint32_t>();
@@ -142,10 +144,10 @@ class Channel {
               result.tracks.size(), elapsed.count());
     // 2. 事件带完整来源，显示与推流共享同一幅带框图。
     for (const auto& event : result.events) {
-      LOG_INFO("camera={} session={} seq={} time_ns={} domain={} type={} severity={} rule={} track={}",
-               key.camera_id, key.session_id, key.sequence, key.timestamp_ns,
-               static_cast<int>(key.clock_domain), event.event_type, event.severity,
-               event.rule_id, event.track_id);
+      if (events_ && !events_->Push(event)) {
+        throw std::runtime_error("event output unavailable");
+      }
+      LogEvent(event);
     }
     if (!outputs_.empty() || !snapshot_.empty()) Publish(frame, result, received);
     // 3. 输出完成指应用提交完毕。网络和解码耗时由客户端另测。
@@ -204,7 +206,7 @@ class Channel {
 
   void Replay() {
     // 文件按顺序处理，不使用实时队列淘汰策略。
-    while (!interrupted) {
+    while (!interrupted && !(events_ && events_->Failed())) {
       auto frame = replay_->Next();
       if (!frame) break;
       Process(*frame);
@@ -223,7 +225,7 @@ class Channel {
           }
         }).ok()) throw std::runtime_error("camera start failed");
     // 2. 即使持续断流也定期检查退出信号。
-    while (!interrupted) {
+    while (!interrupted && !(events_ && events_->Failed())) {
       if (device->GetStatus() == camera::CameraStatus::kError) {
         throw std::runtime_error("capture failed");
       }
@@ -236,6 +238,7 @@ class Channel {
   camera::CameraConfig camera_;
   std::string snapshot_;
   std::unique_ptr<camera::Replay> replay_;
+  EventOutbox* events_;  // Run 持有，所有通道退出后才关闭。
   RenderOptions render_;
   TimingWindow timing_;
   Clock::time_point last_report_{};
@@ -256,6 +259,7 @@ class Channel {
 
 int Run(const std::string& path) {
   if (path.empty()) return 0;
+  std::unique_ptr<EventOutbox> events;
   std::vector<std::pair<uint32_t, std::unique_ptr<Channel>>> channels_to_start;
   std::vector<std::thread> workers;
   std::atomic<bool> failed{false};
@@ -264,6 +268,7 @@ int Run(const std::string& path) {
   auto previous_term = std::signal(SIGTERM, Interrupt);
   try {
     const auto root = YAML::LoadFile(path);
+    events = MakeEventOutbox(root);
     const auto channels = root["channels"];
     if (channels) {
       if (!channels.IsSequence() || !channels.size()) {
@@ -273,7 +278,7 @@ int Run(const std::string& path) {
       for (const auto& node : channels) {
         auto id = node["id"].as<uint32_t>();
         if (!ids.insert(id).second) throw std::invalid_argument("duplicate id");
-        channels_to_start.emplace_back(id, std::make_unique<Channel>(node));
+        channels_to_start.emplace_back(id, std::make_unique<Channel>(node, events.get()));
       }
       // 所有配置和模型就绪后才启动采集，避免部分配置失败时提前产生输出。
       for (auto& entry : channels_to_start) {
@@ -295,6 +300,7 @@ int Run(const std::string& path) {
     failed = true;
   }
   for (auto& worker : workers) worker.join();
+  if (events && !events->Finish()) failed = true;
   std::signal(SIGINT, previous_int);
   std::signal(SIGTERM, previous_term);
   return failed ? 1 : 0;
