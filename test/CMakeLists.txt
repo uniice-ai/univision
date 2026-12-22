@@ -50,7 +50,7 @@ if(UNIVISION_BUILD_BENCHMARKS)
   endif()
   add_executable(univision_log_benchmark benchmark/log_benchmark.cc)
   target_link_libraries(univision_log_benchmark PRIVATE
-    univision::log benchmark::benchmark_main)
+    univision::log benchmark::benchmark)
 endif()
 
 if(UNIVISION_BUILD_EXAMPLES AND TARGET univision_inference AND UNIVISION_WITH_TENSORRT)

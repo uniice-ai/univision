@@ -50,3 +50,6 @@ void LogCall(benchmark::State& state) {
 
 BENCHMARK(LogCall)->Arg(0)->Arg(1)->MeasureProcessCPUTime()->UseRealTime();
 }  // namespace
+
+// 用当前工具链生成入口，避免发行版静态入口的 LTO 版本冲突。
+BENCHMARK_MAIN();
