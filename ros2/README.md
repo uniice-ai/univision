@@ -61,3 +61,26 @@ docker run --rm --name univision_test_ros2_amd64 --network none \
 ```
 
 烟测返回成功时打印 `OK`。ROS 图发现超时、重复发布、空白输出、事件类型或采集键不匹配都会使测试失败。上述实测使用本地 Ubuntu Jammy 开发镜像派生环境。以仓库 CPU 镜像为基础的 Dockerfile 已静态核对，尚未独立重建。
+
+## CPU 单帧推理回放
+
+本测试使用 Humble、Fast DDS、Python 3 + NumPy、GdkPixbuf 2 和 ONNX Runtime 1.20.1。镜像未安装 Python OpenCV 或 Pillow，脚本调用 libgdk_pixbuf-2.0.so.0 解码，复制 BGR 数据后立即释放解码对象。准备以下本地输入，在测试容器内从仓库根执行，容器需要可写的 build/ros2 以及足够的 /dev/shm 空间。
+
+| 文件 | 实测 SHA-256 |
+| --- | --- |
+| build/bus.jpg | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
+| model/yolov8n.onnx | `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` |
+
+```bash
+source /opt/ros/humble/setup.bash
+sdk="$PWD/build/sdk/onnxruntime-linux-x64-1.20.1"
+MAKEFLAGS=-j4 colcon --log-base build/ros2/log build --base-paths ros2 \
+  --build-base build/ros2/build --install-base build/ros2/install \
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DUNIVISION_WITH_ONNX=ON \
+    -DONNX_INCLUDE="$sdk/include" -DONNX_LIBRARY="$sdk/lib/libonnxruntime.so" \
+    -Dfastcdr_DIR=/opt/ros/humble/lib/cmake/fastcdr
+source build/ros2/install/setup.bash
+LD_LIBRARY_PATH="$sdk/lib:$LD_LIBRARY_PATH" python3 test/ros2/replay.py
+```
+
+在 univision:ros2-amd64 断网容器中，检测、跟踪、可视化和事件四个独立节点只接收一次测试帧。默认传输配置下未收到检测结果，测试改用同容器 Fast DDS 共享内存，每参与者配置 8 MiB，运行结束自动清理临时 XML。实测收到 5 个检测框、4 条轨迹、3 个对应不同人员轨迹的事件和 1 张绘制后图像，Header 与事件采集键核对通过。该配置仅用于本地进程间通信，未覆盖跨主机传输和相机采集。
