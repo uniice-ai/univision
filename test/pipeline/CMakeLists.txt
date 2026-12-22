@@ -1,12 +1,14 @@
 univision_test(univision_pipeline_test pipeline
   camera_options_test.cc render_test.cc timing_test.cc event_output_test.cc)
-univision_test(univision_stream_options_test stream stream_options_test.cc)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(STREAM_GST REQUIRED IMPORTED_TARGET gstreamer-1.0)
+univision_test(univision_stream_options_test stream stream_options_test.cc session_status_test.cc)
+target_link_libraries(univision_stream_options_test PRIVATE PkgConfig::STREAM_GST)
 target_link_libraries(univision_pipeline_test PRIVATE yaml-cpp)
 
 option(UNIVISION_TEST_STREAM "Run external RTSP restart test" OFF)
 if(UNIVISION_TEST_STREAM)
   find_package(OpenCV 4 REQUIRED COMPONENTS videoio)
-  find_package(PkgConfig REQUIRED)
   pkg_check_modules(STREAM_PROBE REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
   univision_test(univision_stream_test stream stream_test.cc)
   target_link_libraries(univision_stream_test PRIVATE opencv_videoio PkgConfig::STREAM_PROBE)

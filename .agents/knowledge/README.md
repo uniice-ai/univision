@@ -40,4 +40,4 @@
 
 - [多路回放的吞吐量](../../docs/notes/media/replay-throughput.md)适用按需解码的多通道文件，2026-12-22 核对。定频输入需另查队列。
 
-- [RTSP 重连后的画面验证](../../docs/notes/media/rtsp-restart.md)适用可控制测试帧的 RTSP 会话，2026-12-22 核对。转码修改画面时需复核标记。
+- [RTSP 重连后的画面验证](../../docs/notes/media/rtsp-restart.md)适用可控制测试帧的 RTSP 会话，2026-12-22 核对。更换 GStreamer 版本或转码方式时需复核断线行为与画面标记。

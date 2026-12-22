@@ -22,6 +22,7 @@ Fix:
 2. 校验 YOLOv8 三层网格候选数，拒绝将常见内置 NMS 输出当作原始检测头。
 3. 分离普通与高等级异步日志队列，避免普通消息挤掉错误日志。修复流水线、事件和推流模块未使用各自日志级别的问题。
 4. 修复独立推流测试链接旧库和缺少 OpenCV 视频依赖的问题。双路软件编码测试在 CUDA 构建中也可使用 CPU 预处理。
+5. 由推流线程统一回收断开的 RTSP 会话，避免 GStreamer 内部重连与 RTP 发送并发访问旧连接。重启测试遇到 GLib 严重错误时失败。
 
 Docs:
 1. 补充[设备能力查询与短测方法](docs/wiki/camera-soak.md)和[720p MJPEG 实测记录](docs/validation.md)。
@@ -36,6 +37,7 @@ Docs:
 10. 增加 [CUDA 图像接口示例](docs/wiki/image.md)和[像素对照测试说明](docs/design/DES-0023.md)。
 11. 增加[四路回放复现步骤](docs/design/DES-0024.md)和 [CPU、RTX 测量结果](docs/validation.md)。
 12. 补充 [RTSP 断线重连测试指南](docs/design/DES-0025.md)和传输协议选择方法。
+13. 记录 [RTSP 断线时的调用栈、会话处理与复验方法](docs/design/DES-0026.md)。
 
 ---
 
