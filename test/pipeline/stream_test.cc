@@ -48,13 +48,13 @@ bool WaitForServer(const char* host, bool expected) {
 }
 
 // 解码后的亮度允许 H.264 有损误差，重连前后用不同灰度排除缓存旧帧。
-bool ReadLevel(const std::string& url, int level) {
+bool ReadLevel(const std::string& url, cv::Size size, int level) {
   const auto deadline = Clock::now() + 30s;
   do {
     cv::VideoCapture reader(url, cv::CAP_FFMPEG);
     cv::Mat frame;
     while (Clock::now() < deadline && reader.read(frame)) {
-      if (frame.size() == cv::Size(320, 240) && frame.type() == CV_8UC3 &&
+      if (frame.size() == size && frame.type() == CV_8UC3 &&
           std::abs(cv::mean(frame)[0] - level) < 12) return true;
     }
     std::this_thread::sleep_for(500ms);
@@ -62,18 +62,21 @@ bool ReadLevel(const std::string& url, int level) {
   return false;
 }
 
-TEST(StreamIntegration, ReconnectsAfterMediaServerRestart) {
+class StreamIntegration : public testing::TestWithParam<cv::Size> {};
+
+TEST_P(StreamIntegration, ReconnectsAfterMediaServerRestart) {
   const char* host = std::getenv("UNIVISION_TEST_MEDIAMTX_HOST");
   if (!host || !*host) GTEST_SKIP() << "requires a disposable MediaMTX server";
   ASSERT_TRUE(WaitForServer(host, true));
   const std::string url = std::string("rtsp://") + host + ":8554/univision/test";
-  Stream publisher(url, 320, 240, 15);
+  const auto size = GetParam();
+  Stream publisher(url, size.width, size.height, 15);
 
   // 1. 独立生产者持续推送。主线程真实拉流，收到首帧后通知外部重启服务。
   std::atomic<int> level{40};
   std::thread producer([&] {
     while (const int value = level.load()) {
-      publisher.Push(cv::Mat(240, 320, CV_8UC3, cv::Scalar::all(value)));
+      publisher.Push(cv::Mat(size, CV_8UC3, cv::Scalar::all(value)));
       std::this_thread::sleep_for(66ms);
     }
   });
@@ -86,7 +89,7 @@ TEST(StreamIntegration, ReconnectsAfterMediaServerRestart) {
     }
   } stop{level, producer};
 
-  ASSERT_TRUE(ReadLevel(url, 40));
+  ASSERT_TRUE(ReadLevel(url, size, 40));
   std::cout << "UNIVISION_RESTART_READY" << std::endl;
 
   // 2. 观察真实断开，再恢复同一发布实例并确认新的画面。
@@ -94,8 +97,14 @@ TEST(StreamIntegration, ReconnectsAfterMediaServerRestart) {
   level = 200;
   std::cout << "UNIVISION_SERVER_DOWN" << std::endl;
   ASSERT_TRUE(WaitForServer(host, true));
-  ASSERT_TRUE(ReadLevel(url, 200));
+  ASSERT_TRUE(ReadLevel(url, size, 200));
 }
+
+INSTANTIATE_TEST_SUITE_P(Resolution, StreamIntegration,
+                         testing::Values(cv::Size(1280, 720), cv::Size(1920, 1080)),
+                         [](const testing::TestParamInfo<cv::Size>& info) {
+                           return "Height" + std::to_string(info.param.height);
+                         });
 
 }  // namespace
 }  // namespace uniice::vision::pipeline
