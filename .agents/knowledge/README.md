@@ -20,3 +20,4 @@
 ## Linux 工程
 
 - [共享库符号与增量构建](../../docs/notes/linux/shared-library-link.md)适用 GNU ld 和 CMake 3.22，2026-12-22 核对。切换链接器或插件加载方式时复核。
+- [发布容器与测试对象](../../docs/notes/linux/runtime-evidence.md)适用 Linux Docker 和 dpkg，2026-12-22 核对。
