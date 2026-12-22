@@ -25,3 +25,7 @@
 ## ROS 2
 
 - [可靠事件的确认时序](../../docs/notes/ros2/reliable-ack.md)适用 Humble 和 Fast DDS 2.6.12，2026-12-22 核对。
+
+## 模型部署
+
+- [检测模型部署接口](../../docs/notes/media/yolo-export.md)适用 Ultralytics 8.3.228，2026-12-22 核对。

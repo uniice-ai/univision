@@ -204,3 +204,11 @@ Humble 容器重新构建两个包，CTest 3/3、进程烟测 3/3、模型回放
 在 amd64 的 univision:dev-cpu-amd64 断网容器中，只读枚举 /dev/video0。驱动公布的 MJPG 和 YUYV 最高尺寸均为 1280×720，该尺寸下 MJPG 支持 30、15 FPS，YUYV 支持 10 FPS。没有 1920×1080 模式。采集前后两次枚举完全一致。无设备检查通过，/dev/null 如预期返回枚举错误。
 
 按[采样步骤](wiki/camera-soak.md)单路申请 1280×720 MJPEG、30 FPS、10 秒，不保存、解码或外发图像。含启动与关闭耗时 10.1926 秒，收到 283 帧，首末回调间平均 29.8466 FPS，驱动序号缺口 1，无效帧 0，重连 0，最大回调间隔 36.35 毫秒，有效载荷 35.66 Mbit/s，结束时进程 RSS 3704 KiB。序号缺口的具体原因未确定。当前结果不能证明零丢帧、1080p 采集、四路带宽或 24 小时稳定性。
+
+## A11 · YOLO CPU 工作流（2026-12-22）
+
+amd64 断网容器 `univision:dev-yolo-cpu-amd64`，Ultralytics 8.3.228、PyTorch 2.8.0+cpu、ONNX Runtime 1.20.1。按[指南](../univision_yolo/README.md)复现。
+
+- 11 项单元测试通过，覆盖数据分组、标注、路径和重复实验名。预训练 YOLOv8n 在 bus.jpg 检出行人。3 帧 MJPEG 输入生成 3 条 JSONL 和非空 MP4。
+- [冒烟脚本](../test/yolo/smoke.sh)用 4 张训练图、2 张验证图，96×96、batch 2、1 轮，生成 best.pt、last.pt 和单类 ONNX。PT 与 ONNX 预测各输出 2 条记录。
+- `univision:prod-cpu-amd64` 挂载导出模型和验证目录，C++ 回放 processed=2、dropped=0、skipped_images=0。合成数据只验证接口。未验证 RTX 训练或真实业务精度。

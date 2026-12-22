@@ -7,3 +7,5 @@
 [发布容器与测试对象](linux/runtime-evidence.md) · 镜像身份、依赖清单、权限与输出的核对方法。
 
 [可靠事件的确认时序](ros2/reliable-ack.md) · 分开测量收包、DDS 确认与业务处理。
+
+[检测模型部署接口](media/yolo-export.md) · 核对数据分组、输出张量和类别映射。

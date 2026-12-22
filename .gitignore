@@ -38,3 +38,4 @@
 /third_libs/**/*.key
 
 __pycache__/
+/model/my_train/

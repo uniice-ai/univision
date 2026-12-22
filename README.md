@@ -58,3 +58,7 @@ docker run --rm --name univision_test_cpu_amd64 \
 [主程序](univision/main.cc) 接受一个可选 YAML 路径。无 channels 时只检查日志配置并退出。启用 OpenCV 后可以配置多路相机或回放文件。发布镜像使用 `config/univision.yaml`。只需日志库时可开启 `UNIVISION_LOG_ONLY`，此模式不生成主程序。
 
 公共头文件按仓库根引用，例如 `#include "univision/common/log/log.h"`。目录迁移和构建边界见 [DES-0004](docs/design/DES-0004.md)。
+
+## 自定义检测模型
+
+[YOLO 训练与推理指南](univision_yolo/README.md)介绍数据标注、Docker 微调、图片与视频预测以及导出 ONNX 接入 C++ 的步骤。
