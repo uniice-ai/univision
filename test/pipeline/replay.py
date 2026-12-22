@@ -91,6 +91,20 @@ def verify(binary, root, backend):
     run(binary, header + directory.replace('directory', 'invalid'), False)
     run(binary, header + directory.replace('path: images', 'path: absent'), False)
 
+    # 5. 快照编码器缺失或目录不可写均不能中断本路和相邻通道。
+    for path in ('missing/out.jpg', 'unsupported.invalid'):
+        peer = Path('peer.jpg')
+        peer.unlink(missing_ok=True)
+        failed = directory.replace('7.jpg', path)
+        healthy = second.replace('8.jpg', str(peer))
+        output = run(binary, header + failed + healthy, True)
+        if (output.count('camera=7 snapshot failed') != 1 or
+                'camera=7 processed=2 dropped=0' not in output or
+                'camera=7 session=1 seq=1 detections=5 tracks=4' not in output or
+                'camera=8 processed=1 dropped=0' not in output or
+                peer.read_bytes() != image):
+            raise RuntimeError(output)
+
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(dir='.') as work:
