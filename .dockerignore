@@ -1,0 +1,11 @@
+**
+!CMakeLists.txt
+!scripts/
+!scripts/cmake/
+!scripts/cmake/**
+!univision/
+!univision/**
+!test/
+!test/**
+!config/
+!config/univision.yaml

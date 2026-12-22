@@ -1,0 +1,11 @@
+function(univision_library name)
+  add_library(univision_${name} SHARED ${ARGN})
+  add_library(univision::${name} ALIAS univision_${name})
+  target_compile_features(univision_${name} PUBLIC cxx_std_17)
+  set_target_properties(univision_${name} PROPERTIES CXX_EXTENSIONS OFF)
+  target_include_directories(univision_${name} PUBLIC
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(univision_${name} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+endfunction()

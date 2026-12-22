@@ -1,0 +1,34 @@
+x-workspace: &workspace
+  platform: linux/amd64
+  image: univision:dev
+  volumes:
+    - ..:/workspace
+
+services:
+  dev:
+    <<: *workspace
+    container_name: univision_dev
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.dev
+    stdin_open: true
+    tty: true
+
+  test:
+    <<: *workspace
+    container_name: univision_test
+    profiles: [test]
+    command: ["ctest", "--test-dir", "build", "--no-tests=error", "--output-on-failure"]
+
+  release:
+    platform: linux/amd64
+    image: univision:release
+    container_name: univision_release
+    profiles: [release]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.runtime
+      args:
+        DEV_IMAGE: dev_image
+      additional_contexts:
+        dev_image: service:dev

@@ -1,0 +1,26 @@
+univision_library(log common/log/logger.cc common/log/rotating_sink.cc)
+target_link_libraries(univision_log
+  PUBLIC fmt::fmt
+  PRIVATE spdlog::spdlog Threads::Threads)
+
+if(UNIVISION_LOG_ONLY)
+  return()
+endif()
+
+univision_library(fault common/fault/fault_codes.cc common/fault/fault_log.cc)
+target_link_libraries(univision_fault PUBLIC univision::log)
+univision_library(config common/config/config.cc)
+target_link_libraries(univision_config PUBLIC univision::log PRIVATE yaml-cpp)
+univision_library(core common/memory/buffer_pool.cc)
+target_link_libraries(univision_core PUBLIC
+  univision::config univision::fault Threads::Threads)
+
+if(PROJECT_IS_TOP_LEVEL OR UNIVISION_BUILD_EXAMPLES)
+  add_library(univision_app OBJECT univision.cc)
+  target_link_libraries(univision_app PUBLIC univision::core)
+endif()
+
+if(PROJECT_IS_TOP_LEVEL)
+  add_executable(univision main.cc)
+  target_link_libraries(univision PRIVATE univision_app)
+endif()
