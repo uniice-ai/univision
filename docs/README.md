@@ -19,6 +19,7 @@
 | 测量四路 1080p 离线吞吐量 | [需求](req/REQ-0024.md) · [复现方法](design/DES-0024.md) |
 | 验证 RTSP 的 TCP 与 UDP 重连 | [需求](req/REQ-0025.md) · [复现方法](design/DES-0025.md) |
 | 排查 RTSP 断线时的 GLib 断言 | [需求](req/REQ-0026.md) · [原因及回归方法](design/DES-0026.md) |
+| 核对 PT、ONNX 与 TensorRT 检测框 | [需求](req/REQ-0027.md) · [逐框验证](design/DES-0027.md) |
 | 核对最初建议与示例 | [用户提供的实施计划原文](req/sources/original-plan.md)，2026-12-22 收到，未标版本 |
 | 查目标、边界和验收证据 | [REQ-0001 总体需求](req/REQ-0001.md) |
 | 复现相机稳定性验证 | [无设备检查与实机长测](wiki/camera-soak.md) |

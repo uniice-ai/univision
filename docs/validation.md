@@ -319,3 +319,27 @@ TCP 默认路径在 x264enc 上通过两组重连验证，720p 为 14.9688 / 14.
 修复后开启 G_DEBUG=fatal-criticals，TCP 的 x264enc、h264_nvenc、hevc_nvenc 分别以 720p 和 1080p 重启，六组通过。UDP 的 x264enc 两种尺寸也通过。八组均未再出现 GLib 严重错误，重启前后测得 14.9271 至 14.9832 FPS。HEVC 接收端接入时仍有缺少参考帧的提示，修复前也存在，随后能解码出递增帧序号。此轮未测试丢包网络或长期重连。
 
 CPU CTest 23 项通过，RTX 27 项通过，均含新增的消息分类单测。两者各跳过一项依赖外部服务的测试，上述八组由独立编排脚本执行。
+
+## YOLOv8n 原图检测框对照
+
+[复现步骤](design/DES-0027.md)。Linux amd64 断网容器，univision:dev-yolo-cpu-amd64 生成 PT 参考，univision:dev-cpu-amd64 运行 C++。RTX 5060 Laptop GPU，TensorRT FP32，输入为静态 640×640。两张图共 8 个参考框，分别为 5 个和 3 个。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| bus.jpg | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
+| zidane.jpg | `16d73869e3267a7d4ed00de8e860833bd1657c1b252e94c0c348277adc7b6edb` |
+| yolov8n.pt | `f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36` |
+| yolov8n.onnx | `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` |
+| yolov8n.engine（本机） | `4a2f6839ece0431c91fc9464f3c22f9cbb178ea4dfc3608b4f7a61de3ae626a8` |
+| yolov8n.jsonl | `605afffae2f0721e148b29101a5ca438716d7ea605c59962445a1686ecd74417` |
+
+修复前使用 CUDA 预处理时，两个后端都能检测到公交车图片中的 5 个框，但无法在原有容差内完整匹配 PT 结果。改用分步定点舍入后，每个后端分别使用 CPU 和 CUDA 预处理均通过，按测试输出精度记录的最大绝对误差如下。
+
+| 推理后端 | 样本 | 坐标（像素） | 置信度 |
+| --- | --- | ---: | ---: |
+| ONNX Runtime | bus.jpg | 0.000122070 | 5.66244e-7 |
+| ONNX Runtime | zidane.jpg | 0.000106812 | 9.83477e-7 |
+| TensorRT | bus.jpg | 0.000213623 | 6.85453e-7 |
+| TensorRT | zidane.jpg | 0.000122070 | 7.74860e-7 |
+
+最小构建 14 项、CPU 24 项、RTX 31 项通过。CPU、RTX 各跳过一项依赖外部 MediaMTX 的测试。覆盖 5 个匹配器单测、CUDA 两种通道布局、带偏移行跨度和缓冲区复用。参考框来自模型输出，不能用于评估业务集准确率。

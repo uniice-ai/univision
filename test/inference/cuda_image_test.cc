@@ -31,7 +31,7 @@ TEST(CudaImage, SelectsCpuAndCudaIndependentlyForBothLayouts) {
     EXPECT_EQ(result.height, expected.height);
     EXPECT_FLOAT_EQ(result.rgb.front(), 16.f);
     for (std::size_t i = 0; i < result.rgb.size(); ++i) {
-      ASSERT_NEAR(result.rgb[i], expected.rgb[i], options.scale) << i;
+      ASSERT_EQ(result.rgb[i], expected.rgb[i]) << i;
     }
   }
   // 自动后端及三参数兼容入口在 CUDA 构建中应使用相同内核。
@@ -86,8 +86,8 @@ TEST(CudaImage, MatchesOpenCvAfterImmediateBufferReuse) {
     }
   }
   RecordProperty("max_error_rgb8", std::to_string(max_error));
-  // OpenCV 定点系数与浮点插值允许一个 RGB8 量化级的舍入偏差。
-  EXPECT_LE(max_error, 1.0001);
+  // 固定样本逐像素一致，仅保留归一化浮点往返误差。
+  EXPECT_LE(max_error, 0.0001);
 }
 
 }  // namespace
