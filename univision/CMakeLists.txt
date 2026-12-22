@@ -15,6 +15,8 @@ univision_library(core common/memory/buffer_pool.cc)
 target_link_libraries(univision_core PUBLIC
   univision::config univision::fault Threads::Threads)
 
+add_subdirectory(camera)
+
 if(PROJECT_IS_TOP_LEVEL OR UNIVISION_BUILD_EXAMPLES)
   add_library(univision_app OBJECT univision.cc)
   target_link_libraries(univision_app PUBLIC univision::core)
