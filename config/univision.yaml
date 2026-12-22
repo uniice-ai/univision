@@ -1,0 +1,27 @@
+logging:
+  name: univision
+  level: info
+  asynchronous: true
+  queue_size: 8192
+  worker_threads: 1
+  flush_interval_seconds: 3
+  console:
+    enabled: true
+    color: true
+  file:
+    enabled: true
+    directory: ./logs
+    fallback_directory: ./temp_logs
+    max_size_mb: 20
+    max_files: 10
+  modules:
+    core: info
+    camera: info
+    image: info
+    inference: info
+    detection: info
+    tracking: warn
+    event: info
+    visualization: info
+    stream: info
+    pipeline: info
