@@ -70,8 +70,9 @@ class PipelineTest(unittest.TestCase):
         boxes = node.create_publisher(Boxes, 'internal/detections', qos)
 
         directory = Path(get_package_prefix('univision_ros')) / 'lib/univision_ros'
-        rules = ('events: [{id: 6, name: Seen, conditions: '
-                 '{operator: AND, rules: [{type: object_appear}]}}]')
+        rules = ('{classes: {pedestrian: 1}, events: [{id: 6, name: Seen, '
+                 'event_type: 12, severity: 3, conditions: '
+                 '{operator: AND, rules: [{type: object_appear}]}}]}')
         for name in ('tracking', 'visualization', 'event'):
             args = [directory / f'{name}_node']
             if name == 'tracking':
@@ -100,6 +101,10 @@ class PipelineTest(unittest.TestCase):
         self.assertTrue(any(images[0].data))
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].event_name, 'Seen')
+        self.assertEqual(events[0].event_type, 12)
+        self.assertEqual(events[0].severity, 3)
+        self.assertEqual(events[0].class_names, ['pedestrian'])
+        self.assertAlmostEqual(events[0].confidence, 0.9, places=5)
         self.assertEqual(events[0].key, frame.key)
 
 
