@@ -22,6 +22,7 @@ Docs:
 1. 补充[双路推流验证结果与复现步骤](docs/validation.md)。
 2. 增加 [MediaMTX 启动与源码恢复说明](media_server/README.md)。
 3. 补充[发布镜像复核步骤](docs/wiki/deployment.md)与[容器验收笔记](docs/notes/linux/runtime-evidence.md)。
+4. 增加 [ROS 2 事件收包和 DDS 确认时序对照](ros2/README.md)与复现脚本。
 
 ---
 

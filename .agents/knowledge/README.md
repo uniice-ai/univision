@@ -21,3 +21,7 @@
 
 - [共享库符号与增量构建](../../docs/notes/linux/shared-library-link.md)适用 GNU ld 和 CMake 3.22，2026-12-22 核对。切换链接器或插件加载方式时复核。
 - [发布容器与测试对象](../../docs/notes/linux/runtime-evidence.md)适用 Linux Docker 和 dpkg，2026-12-22 核对。
+
+## ROS 2
+
+- [可靠事件的确认时序](../../docs/notes/ros2/reliable-ack.md)适用 Humble 和 Fast DDS 2.6.12，2026-12-22 核对。

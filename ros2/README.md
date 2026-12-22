@@ -166,3 +166,14 @@ camera_node:
 - 没有匹配的订阅者或发布抛出异常时，工作线程每 100 毫秒重试队首。每段从入队开始最多等待 5 秒再放弃下一次尝试。先到的事件可能延迟后续事件。
 - 队列满时拒绝新事件。日志中 `rejected` 表示入队拒绝，`expired` 表示超过重试窗口，`shutdown pending` 表示关闭时尚未提交。拒绝和过期按累计数量限频报告。
 - 只要有一个匹配的订阅者且发布调用成功，消息即出队。后加入的订阅者没有独立补发记录。事件 ID 保留原始帧时间，业务端可据此判断时效和去重。重启后需要恢复事件的场景仍需持久化与业务确认。
+
+### 区分 DDS 确认和事件收包
+
+在断网的 Humble 测试容器内，加载工作区 setup.bash 后从项目根运行。默认组不设置自定义 Fast DDS 配置。第二组仅对本条命令及其子进程生效。
+
+```bash
+python3 test/ros2/event_ack.py
+FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/test/ros2/heartbeat_200ms.xml" python3 test/ros2/event_ack.py
+```
+
+每组依次发送四条消息。receive_ms 为从测试端发布到收到事件节点转发结果的耗时。ack_ms 为检测到上游发布者全部已确认的耗时，轮询间隔最多约 10 毫秒，调度另计。每条都要求在六秒测试期限内满足两项检查并匹配完整事件 ID。详见[测量记录](../docs/validation.md)和[确认时序笔记](../docs/notes/ros2/reliable-ack.md)。
