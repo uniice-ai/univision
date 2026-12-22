@@ -15,3 +15,5 @@
 [如何发现输入张量绑反](media/tensor-bindings.md) · 用减法检验同形状输入的顺序。
 
 [二维图像裁剪的行跨度](media/image-stride.md) · 检查偏移、末行边界与隐式复制。
+
+[多路回放的吞吐量](media/replay-throughput.md) · 整进程时间、通道窗口与实时采集的区别。
