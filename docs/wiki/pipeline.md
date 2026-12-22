@@ -1,0 +1,39 @@
+# 感知流水线
+
+每路相机独占一个采集线程、推理会话和跟踪状态。独立运行时以 `channels` 数组配置多路输入，示例见 [camera.yaml](../../config/camera.yaml) 与 [replay.yaml](../../config/replay.yaml)。
+
+1. V4L2 单平面 MMAP 采集后复制到主机池，再归还驱动。每次重连递增 session。队列最多保留两帧，满时淘汰旧帧。文件回放按声明帧率合成时间戳并尽快处理，不做实时限速。
+2. Detector 接收单帧，先按比例缩放和补边，再将 RGB NCHW 交给指定后端。输出为 FP32 单头 `[1,4+C,N]`。按类别抑制重叠框后映回原图左上角坐标系，单位为像素。
+3. Engine 按相机、会话、序号、纳秒时间戳和时钟域检查时序。简化 ByteTrack 以高低分两轮匹配，采用中心点卡尔曼预测，宽高来自最近观测。失踪目标保留状态，最多保存 64 个轨迹点。重连清空轨迹和事件历史。
+4. 规则先筛选类别、置信度和来源，再计算区域、数量、越线或生命周期条件。组合支持 AND、OR。连续确认按帧计，滞留和冷却按毫秒计。跳帧清除连续确认进度。独立进程写事件日志，ROS 2 另发 EventTrigger。
+5. 仅对要求快照或推流的帧生成独立 BGR 画布。同步模式持有原帧直至返回，ROS 2 模式按帧键精确配对，缓存上限为每侧 8 项，匹配期限 500 毫秒。推流队列最多 3 帧，连接故障采用 1 至 30 秒退避。
+
+## 通道配置
+
+| 字段 | 语义 |
+| --- | --- |
+| id | 相机数字 ID，同一进程不可重复 |
+| device 或 file | 二选一。设备支持 yuyv 或 mjpeg，文件经 OpenCV FFmpeg 解码 |
+| width、height、fps | 默认 640、480、30。相机按声明采集，视频推流按声明尺寸缩放 |
+| backend、model | onnx、tensorrt 或 rknn，文件路径相对运行目录 |
+| snapshot | 可选，只写首张带框图片。多通道使用不同输出文件 |
+| rtsp、encoder | 可选，推送到独立服务。默认 x264enc，还支持 nvh264enc、nvv4l2h264enc、nvv4l2h265enc、mpph264enc 和 mpph265enc，取决于已安装插件 |
+| rules | 内嵌规则。省略时无事件。区域使用原图坐标 |
+
+以下配置放在单路的 rules 下。更多示例见[规则测试](../../test/analytics/analytics_test.cc)。
+
+```yaml
+regions:
+  door: [[100, 80], [400, 80], [400, 450], [100, 450]]
+events:
+  - id: 2
+    name: person_in_door
+    trigger: {mode: rising_edge, consecutive_frames: 3, cooldown_ms: 5000}
+    conditions:
+      operator: AND
+      rules:
+        - {type: class_filter, classes: [0]}
+        - {type: region_stay, region: door, duration_ms: 1000}
+```
+
+硬件 SDK 只在对应 CMake 选项开启时进入构建。Jetson 需使用目标 JetPack 的 TensorRT 10 和多媒体插件。RK3588 使用 UNIVISION_WITH_RKNN 和 UNIVISION_WITH_RGA，当前 RGA 为主机内存同步缩放，RKNN 需单头输出，未覆盖任意量化模型或 DMA-BUF 零拷贝。两类板卡均未验证。
