@@ -17,6 +17,8 @@ def _nodes(context):
     params = {
         'Camera': {
             'device': value('device'),
+            **{key: int(value(key)) for key in ("width", "height", "fps")},
+            "format": value("format"),
             'camera_id': int(value('camera_id')),
             'frame_id': value('frame_id'),
             'camera_info_url': value('camera_info_url'),
@@ -63,6 +65,10 @@ def generate_launch_description():
     defaults = {
         'namespace': '/univision/front',
         'device': '/dev/video0',
+        'width': '640',
+        'height': '480',
+        'fps': '30',
+        'format': 'yuyv',
         'camera_id': '0',
         'frame_id': 'front_optical',
         'camera_info_url': '',
