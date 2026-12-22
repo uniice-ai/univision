@@ -379,3 +379,13 @@ Linux amd64，univision:dev-cpu-amd64，RTX 5060，隔离网络内的 MediaMTX�
 | hevc_nvenc | 1080p | 2500 | 569.9 | 570.0 |
 
 在固定纹理平移的合成画面中，x264 和 HEVC 的短时均值低于目标。结果仅包含解复用后的视频负载，不推算实际链路带宽或长期表现。
+
+## 分项验收工具短测
+
+[按项索引](acceptance/README.md)区分本期交付与后续现场指标。Linux amd64，断网 Docker 容器。
+
+- univision:dev-cpu-amd64 内检查四个 Bash 入口语法，独立编译 camera_soak 和场景探针。以 bus.jpg 在容器临时目录生成两帧 MP4，ONNX Runtime 回放成功。初次使用自动预处理会在无 GPU 映射的 CUDA 构建中失败，改为显式选择 CPU 后复验通过。
+- 独立构造两帧、一个目标、两次事件的评分输入，身份一致时通过，第二帧更换轨迹 ID 时按预期失败。该输入仅验证评分逻辑。
+- univision:ros2-amd64 内使用 Humble 合成单像素图像，接收端生成带时间戳、延迟和字节数的 CSV。无发布者时返回非零退出码并报告 received=0。
+
+本次没有运行多路、长稳、压力、跨机、真实现场或板端任务。平台与容器资源脚本仅检查语法，未验证完整现场编排。
