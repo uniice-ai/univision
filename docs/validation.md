@@ -87,3 +87,7 @@ ROS 2 在切换源码快照后曾混用旧节点对象和新绘制库。使用 c
 ## UV-009 · Humble 相机发布
 
 Linux amd64 的 univision:ros2-amd64 容器断网运行。模拟 ICamera 交付带偏移和行填充的 2×2 YUYV 帧，以及 8×8 JPEG。订阅三个真实发布端，检查 Best Effort、Keep Last 2、BGR 通道顺序、标定匹配与失配、ROS 消息头和独立单调采集键。另验证非法参数不打开设备、截短平面不发布、下一帧恢复和析构关闭。相机节点与同步 CTest 均通过。未据此推断物理相机帧率、标定精度或跨机 DDS 质量。
+
+## UV-010 · 采集统计工具
+
+在 univision:dev-cpu-amd64 的无硬件 SDK 配置下，9 项 CTest 通过。模拟序列覆盖 32 位驱动序号回绕、缺帧、重连、不同相机、重复与乱序输入。以 /dev/null 验证无效设备报错退出。上述结果不覆盖[实体设备长测](wiki/camera-soak.md)。
