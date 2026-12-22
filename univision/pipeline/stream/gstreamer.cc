@@ -19,6 +19,7 @@
 
 #define UNIVISION_LOG_DISABLE_SHORT_MACROS
 #include "univision/common/log/log.h"
+#include "univision/pipeline/stream/encoder_chain.h"
 
 namespace uniice::vision::pipeline {
 namespace {
@@ -51,30 +52,6 @@ StreamConfig Validate(StreamConfig config) {
     throw std::invalid_argument("invalid RTSP endpoint or transport");
   }
   return config;
-}
-
-std::string EncoderChain(const StreamConfig& config) {
-  // 仅拼接白名单中的插件及数值，地址通过属性单独设置。
-  const auto& encoder = config.encoder;
-  const auto bitrate = std::to_string(config.bitrate_kbps);
-  const auto gop = std::to_string(config.gop);
-  if (encoder == "x264enc") {
-    return "video/x-raw,format=I420 ! x264enc tune=zerolatency "
-           "speed-preset=veryfast bitrate=" + bitrate + " key-int-max=" + gop;
-  }
-  if (encoder == "nvh264enc") {
-    // RTX 使用 NV12 输入，禁用 B 帧和前瞻。关键帧间隔单位为帧。
-    return "video/x-raw,format=NV12 ! nvh264enc bitrate=" + bitrate +
-           " rc-mode=cbr zerolatency=true bframes=0 rc-lookahead=0 gop-size=" + gop;
-  }
-  if (encoder == "mpph264enc" || encoder == "mpph265enc") {
-    return "video/x-raw,format=NV12 ! " + encoder;
-  }
-  if (encoder == "nvv4l2h264enc" || encoder == "nvv4l2h265enc") {
-    return "video/x-raw,format=I420 ! nvvidconv ! "
-           "video/x-raw(memory:NVMM),format=NV12 ! " + encoder;
-  }
-  throw std::invalid_argument("unsupported stream encoder");
 }
 
 struct Unref {
@@ -184,7 +161,7 @@ struct Stream::Impl {
 #endif
     if (chain.empty()) {
       chain = "video/x-raw,format=BGR" + caps + " ! videoconvert ! " +
-              EncoderChain(config);
+              internal::EncoderChain(config);
     }
     description = "appsrc name=frames is-live=true format=time "
                   "block=false max-buffers=2 max-bytes=0 leaky-type=downstream ! " +

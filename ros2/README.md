@@ -11,7 +11,7 @@ source deploy/univision/ros2/setup.bash
 ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=component
 ```
 
-改为 `mode:=process` 启动独立进程。指定 `url:=rtsp://mediamtx:8554/front` 开启带框流。RTX 用 `-DUNIVISION_WITH_TENSORRT=ON` 构建，启动时传 `backend:=tensorrt` 和对应 engine 路径。每路独立指定 namespace、device、camera_id、frame_id，camera_info_url 指向标定文件。rules 参数为 YAML 字符串，默认空规则。也可单独运行 `ros2 run univision_ros camera_node --ros-args -r __ns:=/univision/front`。其余可执行文件为 detection_node、tracking_node、event_node、visualization_node、stream_node、diagnostics_node。
+改为 `mode:=process` 启动独立进程。指定 `url:=rtsp://media:8554/front` 开启带框流。RTX 用 `-DUNIVISION_WITH_TENSORRT=ON` 构建，启动时传 `backend:=tensorrt` 和对应 engine 路径。每路独立指定 namespace、device、camera_id、frame_id，camera_info_url 指向标定文件。rules 参数为 YAML 字符串，默认空规则。也可单独运行 `ros2 run univision_ros camera_node --ros-args -r __ns:=/univision/front`。其余可执行文件为 detection_node、tracking_node、event_node、visualization_node、stream_node、diagnostics_node。
 
 | 默认命名空间下的话题 | 类型 | QoS |
 | --- | --- | --- |

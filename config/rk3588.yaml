@@ -12,5 +12,5 @@ channels:
     backend: rknn
     model: model/yolov8n.rknn
     # 确认板端编码插件和媒体服务可用后再启用推流。
-    # rtsp: rtsp://mediamtx:8554/camera0
+    # rtsp: rtsp://media:8554/camera0
     # encoder: mpph264enc
