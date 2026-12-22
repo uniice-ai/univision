@@ -152,3 +152,16 @@ UNIVISION_TEST_DUAL=1 UNIVISION_TEST_ENCODER=h264_nvenc bash test/pipeline/rtsp_
 在 amd64 开发镜像 univision:dev-cpu-amd64 中，修复前对不存在的目录写快照导致进程退出码为 1。修复后，CPU 13/13、RTX 14/14 项 CTest 通过。ONNX 与 TensorRT 回放分别注入不存在的目录和不支持的图片后缀，每次只产生一次快照告警，本路完成两帧推理，另一路输出的快照与正常样本一致。
 
 CPU 双路推流回归同时注入快照写失败与 MediaMTX 重启。主程序共处理 337 帧，应用丢帧为零。停服期间检测序号从 120 增至 189，重启前后各解码 15 对画面。未注入内存分配或画面缩放失败。
+
+### 2026-12-22 · UV-048 amd64 发布镜像检查
+
+以应用提交 `485f556e9bdb`、本次 Dockerfile 和直接依赖锁构建本地候选镜像。下表为本机 Docker ID，未上传镜像，未覆盖已有发布标签。
+
+| 平台 | 本地镜像 ID | 模型回放 |
+| --- | --- | --- |
+| CPU | `sha256:e609a34bec5386fab58d546eba4e424e1839378544cc4a11a8a67ef4542a373d` | ONNX Runtime |
+| RTX | `sha256:43ebfb606656fce8c7ce38d873aeae5d2d291f14ac8797647d7f20fdf9fb9fbf` | TensorRT |
+
+两者均通过 [verify.sh](../test/release/verify.sh)，每次得到 5 个检测框、4 条轨迹、3 个事件及非空快照，单独通过原入口 -v 核对提交。旧版 CPU 镜像因残留静态库被拒绝，给新镜像传入错误的预期提交同样被拒绝。首次只读运行未提供可写日志目录，尽管产生检测结果，程序仍报告日志故障并返回非零状态。为 logs 挂载 UID 10001 专用 tmpfs 后通过。
+
+CPU 与 RTX 使用独立的 build/check-cpu.log 和 build/check-rtx.log 保存本地清单。上述结果只覆盖离线回放，正式发布需按最终提交重新构建并保留对应清单。

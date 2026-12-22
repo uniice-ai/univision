@@ -23,12 +23,12 @@ RUN --mount=type=bind,from=nvidia,target=/opt/nvidia \
       /opt/nvidia/local/cuda-12.9/lib64/libcudart.so* deploy/univision/lib/
 
 FROM build-${PLATFORM} AS artifacts
+RUN rm -f deploy/univision/lib/*.a
 
 FROM ubuntu:22.04@sha256:4f838adc7181d9039ac795a7d0aba05a9bd9ecd480d294483169c5def983b64d
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      libfmt8 libspdlog1 libyaml-cpp0.7 libopencv-videoio4.5d libgstreamer-plugins-base1.0-0 \
-      gstreamer1.0-plugins-ugly gstreamer1.0-plugins-good gstreamer1.0-rtsp && \
+RUN --mount=type=bind,source=docker/runtime-amd64.lock,target=/tmp/runtime.lock \
+    apt-get update && xargs -r apt-get install -y --no-install-recommends </tmp/runtime.lock && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /deploy/univision
 COPY --from=artifacts /workspace/deploy/univision/bin/ bin/

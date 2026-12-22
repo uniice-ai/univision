@@ -33,6 +33,8 @@ docker run --rm --gpus all --name univision_test_rtx_amd64 \
 ## 生产镜像
 
 ```bash
+docker run --rm --name univision_dev_cpu_amd64 -u "$(id -u):$(id -g)" \
+  -v "$PWD:/workspace" univision:dev-cpu-amd64 bash univision/version/gen_version_info.sh
 docker build -f docker/Dockerfile.runtime -t univision:prod-cpu-amd64 .
 docker build -f docker/Dockerfile.runtime --build-arg PLATFORM=rtx \
   --build-context nvidia=build/nvidia/sdk/usr -t univision:prod-rtx-amd64 .
@@ -63,3 +65,16 @@ cmake --build build/rk3588
 ```
 
 RGA 当前同步缩放主机 RGB，尚未接入多平面 DMA-BUF。MPP 路径需要 mpph264enc 或 mpph265enc 插件。板端验收应先比较同一图片的检测框与类别，再测摄像头、编码重连、内存及延迟。保留转换工具版本、模型摘要和校准数据来源，分别报告浮点及量化偏差。
+
+## 发布镜像复核
+
+在干净的发布提交上刷新版本快照并按上文构建。使用 [amd64 依赖锁](../../docker/runtime-amd64.lock)中的直接依赖版本。若软件源已撤下该版本，构建会失败，需审查新版本并重新验证。传递依赖及额外复制的库以实物清单为准。
+
+```bash
+bash test/release/verify.sh cpu >build/release-cpu.log
+bash test/release/verify.sh rtx >build/release-rtx.log
+```
+
+[验证脚本](../../test/release/verify.sh)接受平台、可选镜像名和预期 Git 引用，默认使用当前 HEAD。保留日志和退出码，要求最后一行以 PASS 开头。它在断网、根文件系统只读、默认 UID 和 GID 为 10001 的容器里回放。日志、快照与临时文件使用独立的可写 tmpfs。检查模型推理、跟踪、事件及快照。清单记录镜像 ID、实际安装的软件包、动态库、输入、模型和配置摘要。镜像入口被替换为检查脚本，仍需单独验证默认入口、设备和网络功能。
+
+回退时同时取回目标版本的镜像、对应的配置、依赖锁和模型。按原平台复核实际镜像 ID 与保存的清单，再用目标版本的规则验证回放结果。镜像标签可能变更，详见[容器验收笔记](../notes/linux/runtime-evidence.md)。
