@@ -1,0 +1,7 @@
+find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs videoio)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-app-1.0>=1.20)
+univision_library(pipeline pipeline.cc render.cc stream.cc)
+target_link_libraries(univision_pipeline
+  PUBLIC univision::analytics ${OpenCV_LIBS}
+  PRIVATE univision::camera univision::inference yaml-cpp PkgConfig::GST)

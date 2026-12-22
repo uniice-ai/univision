@@ -23,7 +23,7 @@ endif()
 
 function(inference_sdk name header library)
   find_path(${name}_INCLUDE ${header} PATH_SUFFIXES onnxruntime/core/session onnxruntime rga REQUIRED)
-  find_library(${name}_LIBRARY ${library} REQUIRED)
+  find_library(${name}_LIBRARY NAMES ${library} lib${library}.so.10 REQUIRED)
   target_include_directories(univision_inference SYSTEM PRIVATE ${${name}_INCLUDE})
   target_link_libraries(univision_inference PRIVATE ${${name}_LIBRARY})
 endfunction()

@@ -1,0 +1,21 @@
+logging:
+  name: replay
+  level: debug
+  console:
+    enabled: true
+channels:
+  - id: 0
+    file: build/bus.jpg
+    fps: 30
+    backend: onnx
+    model: model/yolov8n.onnx
+    snapshot: build/annotated.jpg
+    rules:
+      events:
+        - id: 1
+          name: person
+          conditions:
+            operator: AND
+            rules:
+              - {type: class_filter, classes: [0]}
+              - {type: object_appear}

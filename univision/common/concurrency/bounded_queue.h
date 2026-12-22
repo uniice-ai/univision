@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <mutex>
@@ -45,6 +46,16 @@ class BoundedQueue {
   std::optional<T> WaitPop() {
     std::unique_lock<std::mutex> lock(mutex_);
     ready_.wait(lock, [this] { return stopped_ || size_ != 0; });
+    if (size_ == 0) return std::nullopt;
+    auto item = std::move(slots_[head_]);
+    Advance();
+    return item;
+  }
+
+  // 超时或停止且排空时返回空值，供控制线程检查退出条件。
+  std::optional<T> WaitPopFor(std::chrono::milliseconds timeout) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    ready_.wait_for(lock, timeout, [this] { return stopped_ || size_ != 0; });
     if (size_ == 0) return std::nullopt;
     auto item = std::move(slots_[head_]);
     Advance();

@@ -18,10 +18,17 @@ target_link_libraries(univision_core PUBLIC
 add_subdirectory(camera)
 add_subdirectory(inference)
 add_subdirectory(analytics)
+if(UNIVISION_WITH_OPENCV)
+  add_subdirectory(pipeline)
+endif()
 
 if(PROJECT_IS_TOP_LEVEL OR UNIVISION_BUILD_EXAMPLES)
   add_library(univision_app OBJECT univision.cc)
-  target_link_libraries(univision_app PUBLIC univision::core)
+  target_link_libraries(univision_app PUBLIC univision::core yaml-cpp)
+  if(TARGET univision_pipeline)
+    target_link_libraries(univision_app PUBLIC univision::pipeline)
+    target_compile_definitions(univision_app PRIVATE UV_PIPELINE)
+  endif()
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)

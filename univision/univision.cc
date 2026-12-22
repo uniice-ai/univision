@@ -1,4 +1,8 @@
+#ifdef UV_PIPELINE
+#include "univision/pipeline/pipeline.h"
+#endif
 #include "univision/univision.h"
+#include <yaml-cpp/yaml.h>
 
 #include "univision/common/config/config.h"
 #include "univision/common/fault/fault_log.h"
@@ -30,6 +34,19 @@ int UniVision::Run(const std::string& config_path) {
   }
 
   LOG_INFO("UniVision started");
+  int result = 0;
+#ifdef UV_PIPELINE
+  result = pipeline::Run(config_path);
+#else
+  try {
+    if (!config_path.empty() && YAML::LoadFile(config_path)["channels"]) {
+      LOG_ERROR("Channel processing requires UNIVISION_WITH_OPENCV");
+      result = 2;
+    }
+  } catch (const YAML::Exception&) {
+    result = 2;
+  }
+#endif
   LOG_INFO("UniVision stopped");
   Logger::Shutdown();
 
@@ -41,7 +58,7 @@ int UniVision::Run(const std::string& config_path) {
   if (stats.overruns) {
     LOG_FAULT(faults::kLogQueueOverflow, "overruns={}", stats.overruns);
   }
-  return stats.errors == 0 ? 0 : 1;
+  return stats.errors == 0 ? result : 1;
 }
 
 }  // namespace uniice::vision

@@ -1,0 +1,9 @@
+255b92bd5e09cd10aedaf098d1ee0f66ca1a9062efe96e2e1f385583ddf18c73  cuda-cccl-12-9_12.9.27-1_amd64.deb
+364c82d5fd53b6687aca004c4583fd119a98e0fe72798d88b0fdedc56ad5aecf  cuda-crt-12-9_12.9.86-1_amd64.deb
+2649df5457dcf9a741f979b5c71e09aba563a11ef1c84a0725c3fe7a37625e6e  cuda-cudart-12-9_12.9.79-1_amd64.deb
+e3ca8561b6bec2a92928ebafd68ed9278bf66d5521a2584d6370792386b247c0  cuda-cudart-dev-12-9_12.9.79-1_amd64.deb
+e875abf3f830408bb5520af6c0d88fd9adb2fd0a2d283db79ea7bfa27dc9ece8  libnvinfer10_10.16.1.11-1+cuda12.9_amd64.deb
+0da252f2341dbff8630f8b714c4f64cccb2c2e07ec2fa407ceb6419bbdf7c350  libnvinfer-headers-dev_10.16.1.11-1+cuda12.9_amd64.deb
+6df04c183c04f832a1a4c1dd7655e83003fd59453896e9ba34b370e7a7c495fc  libnvinfer-plugin10_10.16.1.11-1+cuda12.9_amd64.deb
+7f4ba3c2f7ba723435d15d93d83d2ba976fcedc5b34606136985ce41bd7f85da  libnvonnxparsers-dev_10.16.1.11-1+cuda12.9_amd64.deb
+1dea348f291dee6fe57d72862ba7f90f44c3d3f6a884fc974c511e0c8d89b7a6  libnvonnxparsers10_10.16.1.11-1+cuda12.9_amd64.deb
