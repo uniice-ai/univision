@@ -16,6 +16,7 @@ target_link_libraries(univision_core PUBLIC
   univision::config univision::fault Threads::Threads)
 
 add_subdirectory(camera)
+add_subdirectory(inference)
 
 if(PROJECT_IS_TOP_LEVEL OR UNIVISION_BUILD_EXAMPLES)
   add_library(univision_app OBJECT univision.cc)
