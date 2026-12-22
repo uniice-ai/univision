@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
@@ -16,6 +17,7 @@
 #include <univision_msgs/msg/frame.hpp>
 
 #include "univision/camera/camera.h"
+#include "univision/camera/replay.h"
 #include "univision/common/concurrency/bounded_queue.h"
 
 namespace uniice::vision::ros {
@@ -35,6 +37,7 @@ class CameraNode final : public rclcpp::Node {
   };
 
   void PublishLoop();
+  void ReplayNext();
   void Publish(const Capture& capture);
 
   std::string frame_id_;
@@ -46,6 +49,10 @@ class CameraNode final : public rclcpp::Node {
   std::atomic<uint64_t> evicted_{0};
   std::unique_ptr<camera::ICamera> camera_;
   std::thread worker_;
+  std::unique_ptr<camera::Replay> replay_;
+  std::chrono::steady_clock::time_point discovery_deadline_;
+  bool replay_started_ = false;
+  rclcpp::TimerBase::SharedPtr replay_timer_;
 };
 
 }  // namespace uniice::vision::ros

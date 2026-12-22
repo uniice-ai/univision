@@ -16,7 +16,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_options(nodes PRIVATE "LINKER:--no-undefined")
 endif()
 ament_target_dependencies(nodes ${deps})
-target_link_libraries(nodes univision::pipeline univision::camera
+target_link_libraries(nodes univision::pipeline univision::camera univision::replay
   univision::analytics univision::detection ${OpenCV_LIBS})
 foreach(node IN ITEMS Camera Detection Tracking Event Visualization Stream Diagnostics)
   string(TOLOWER "${node}" name)
@@ -24,7 +24,7 @@ foreach(node IN ITEMS Camera Detection Tracking Event Visualization Stream Diagn
     PLUGIN "uniice::vision::ros::${node}Node"
     EXECUTABLE "${name}_node")
 endforeach()
-install(TARGETS nodes univision_pipeline univision_camera univision_analytics
+install(TARGETS nodes univision_pipeline univision_camera univision_replay univision_analytics
   univision_image univision_detection univision_inference univision_core univision_fault univision_config univision_log
   LIBRARY DESTINATION lib)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})

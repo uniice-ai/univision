@@ -27,6 +27,10 @@ docker run --rm --name univision_test_cpu_amd64 \
 
 查看 `build/annotated.jpg`。示例规则在行人首次出现时触发。使用相机可在测试容器上增加 `--device /dev/video0 --group-add "$(stat -c %g /dev/video0)"`，将程序参数换成 [config/camera.yaml](config/camera.yaml)。按 Ctrl+C 停止。请只映射已获授权的设备。
 
+## 输入源
+
+每个通道通过 `source.type` 和 `source.path` 选择[实时设备](config/camera.yaml)、[图片目录](config/directory.yaml)或[本地视频](config/video.yaml)。目录只读取当前层，按文件名排序。准备脚本将示例数据放入 [dataset](dataset/README.md)，权重保存在 model 下。将上方测试命令中的 config/replay.yaml 换成 config/directory.yaml 或 config/video.yaml 即可试用。详见[输入与帧率说明](docs/wiki/pipeline.md)。
+
 ## RTX 与部署
 
 [RTX 构建和镜像说明](docs/wiki/deployment.md)介绍如何在目标卡生成 TensorRT 引擎。不同配置共用部署路径，请勿并行构建。Jetson 和 RK3588 已提供条件编译路径，尚无板端验证。

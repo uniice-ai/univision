@@ -9,6 +9,16 @@
 #include "univision/image/opencv.h"
 
 namespace uniice::vision::ros {
+namespace {
+
+camera::ReplayKind ReplayType(const std::string& type) {
+  if (type == "image") return camera::ReplayKind::kImage;
+  if (type == "directory") return camera::ReplayKind::kDirectory;
+  if (type == "video") return camera::ReplayKind::kVideo;
+  throw std::invalid_argument("source_type must be device, directory, image or video");
+}
+
+}  // namespace
 
 CameraNode::CameraNode(const rclcpp::NodeOptions& options)
     : CameraNode(options, camera::MakeV4L2Camera()) {}
@@ -19,24 +29,19 @@ CameraNode::CameraNode(const rclcpp::NodeOptions& options,
   // 1. 先验证有符号参数，避免负值被转换成无符号尺寸。
   camera::CameraConfig config;
   config.device = declare_parameter("device", config.device);
+  const auto type = declare_parameter<std::string>("source_type", "device");
+  const auto path = declare_parameter<std::string>("source_path", "");
+  if (!path.empty()) config.device = path;
   const int id = declare_parameter<int>("camera_id", 0);
   const int width = declare_parameter<int>("width", 640);
   const int height = declare_parameter<int>("height", 480);
   const int fps = declare_parameter<int>("fps", 30);
   const auto format = declare_parameter<std::string>("format", "yuyv");
   frame_id_ = declare_parameter<std::string>("frame_id", "front_optical");
-  if (!camera_ || id < 0 || frame_id_.empty() || config.device.empty() ||
-      width <= 0 || width > 16384 || height <= 0 || height > 16384 ||
-      fps <= 0 || fps > 1000 || (format == "yuyv" && width % 2) ||
-      (format != "yuyv" && format != "mjpeg")) {
+  if (id < 0 || frame_id_.empty() || config.device.empty() ||
+      fps <= 0 || fps > 1000) {
     throw std::invalid_argument("invalid camera parameters");
   }
-  config.camera_id = id;
-  config.width = width;
-  config.height = height;
-  config.fps = fps;
-  config.format = format == "mjpeg" ? core::PixelFormat::kMjpeg
-                                     : core::PixelFormat::kYuyv;
 
   // 2. 先创建所有发布端，再允许采集线程交付只读帧。
   calibration_ = std::make_unique<camera_info_manager::CameraInfoManager>(
@@ -45,6 +50,27 @@ CameraNode::CameraNode(const rclcpp::NodeOptions& options,
   raw_ = create_publisher<Image>("image_raw", qos);
   info_ = create_publisher<sensor_msgs::msg::CameraInfo>("camera_info", qos);
   frames_ = create_publisher<Frame>("internal/frames", qos);
+
+  // 3. 文件回放由执行器逐帧驱动，保留原始尺寸，不走实时采集的淘汰队列。
+  if (type != "device") {
+    replay_ = std::make_unique<camera::Replay>(ReplayType(type), config.device, id, fps);
+    discovery_deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    replay_timer_ = create_wall_timer(
+        std::chrono::nanoseconds(1000000000 / fps), [this] { ReplayNext(); });
+    return;
+  }
+
+  // 4. 只有设备输入才校验 V4L2 的格式和分辨率。
+  if (!camera_ || width <= 0 || width > 16384 || height <= 0 || height > 16384 ||
+      (format == "yuyv" && width % 2) || (format != "yuyv" && format != "mjpeg")) {
+    throw std::invalid_argument("invalid camera parameters");
+  }
+  config.camera_id = id;
+  config.width = width;
+  config.height = height;
+  config.fps = fps;
+  config.format = format == "mjpeg" ? core::PixelFormat::kMjpeg
+                                     : core::PixelFormat::kYuyv;
   auto status = camera_->Open(config);
   if (!status.ok()) throw std::runtime_error(status.message);
   try {
@@ -64,10 +90,41 @@ CameraNode::CameraNode(const rclcpp::NodeOptions& options,
 }
 
 CameraNode::~CameraNode() {
+  if (replay_timer_) {
+    replay_timer_->cancel();
+    return;
+  }
   // 先停止生产，再排空队列。等待发布线程退出后才能释放 ROS 发布端。
   camera_->Close();
   pending_.Stop();
   worker_.join();
+}
+
+void CameraNode::ReplayNext() {
+  // 1. 首帧等待图像订阅者。只等待一次，避免短目录在节点发现期间被读完。
+  if (!replay_started_) {
+    const bool ready = raw_->get_subscription_count() ||
+                       raw_->get_intra_process_subscription_count() ||
+                       frames_->get_subscription_count() ||
+                       frames_->get_intra_process_subscription_count();
+    if (!ready && std::chrono::steady_clock::now() < discovery_deadline_) return;
+    if (!ready) RCLCPP_WARN(get_logger(), "Starting replay without image subscribers");
+    replay_started_ = true;
+  }
+
+  // 2. 每次定时回调只拉取一帧。读完或异常仅停止本路，保留组件宿主。
+  try {
+    auto frame = replay_->Next();
+    if (frame) {
+      Publish({std::move(frame), now()});
+      return;
+    }
+    RCLCPP_INFO(get_logger(), "Replay complete, skipped=%lu", replay_->skipped());
+  } catch (const std::exception&) {
+    RCLCPP_ERROR(get_logger(), "Replay failed, stopping this input");
+  }
+  replay_timer_->cancel();
+  replay_.reset();
 }
 
 void CameraNode::PublishLoop() {

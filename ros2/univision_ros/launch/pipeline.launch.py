@@ -32,6 +32,8 @@ def _nodes(context):
     params = {
         'Camera': {
             'device': value('device'),
+            'source_type': value('source_type'),
+            'source_path': ParameterValue(value('source_path'), value_type=str),
             **{key: int(value(key)) for key in ("width", "height", "fps")},
             "format": value("format"),
             'camera_id': int(value('camera_id')),
@@ -84,6 +86,7 @@ def generate_launch_description():
     defaults = {
         'namespace': '/univision/front',
         'device': '/dev/video0',
+        'source_path': '',
         'width': '640',
         'height': '480',
         'fps': '30',
@@ -103,6 +106,8 @@ def generate_launch_description():
     }
     return LaunchDescription([
         DeclareLaunchArgument('model'),
+        DeclareLaunchArgument('source_type', default_value='device',
+                              choices=['device', 'directory', 'video', 'image']),
         DeclareLaunchArgument('mode', default_value='component',
                               choices=['process', 'component']),
         *[DeclareLaunchArgument(key, default_value=value)

@@ -25,7 +25,7 @@ docker run --rm --gpus all --name univision_test_rtx_amd64 \
     ctest --test-dir build/vision --output-on-failure
     sed "s/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/;s/annotated.jpg/rtx.jpg/" config/replay.yaml > build/rtx.yaml
     deploy/univision/bin/univision build/rtx.yaml
-    deploy/univision/test/vision_benchmark build/bus.jpg model/yolov8n.engine tensorrt 10 100'
+    deploy/univision/test/vision_benchmark dataset/images/bus.jpg model/yolov8n.engine tensorrt 10 100'
 ```
 
 默认用 CPU 预处理。上例为 RTX 5060 显式启用 CUDA 内核，其他设备需按计算能力修改架构值。内核融合缩放、填充和归一化，回传主机张量后才释放输入。启用 NVENC 时为 Docker 添加 `-e NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`。不同配置写入相同的 deploy 目录，切换构建树后须清理并重建该树的目标，避免混用库。需要并行对照时用独立工作区。
@@ -38,7 +38,7 @@ docker build -f docker/Dockerfile.runtime --build-arg PLATFORM=rtx \
   --build-context nvidia=build/nvidia/sdk/usr -t univision:prod-rtx-amd64 .
 docker run --rm --network none --name univision_test_cpu_amd64 \
   --tmpfs /deploy/univision/build:mode=1777 \
-  -v "$PWD/build/bus.jpg:/deploy/univision/build/bus.jpg:ro" \
+  -v "$PWD/dataset:/deploy/univision/dataset:ro" \
   -v "$PWD/model:/deploy/univision/model:ro" \
   univision:prod-cpu-amd64 config/replay.yaml
 ```

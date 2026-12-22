@@ -25,7 +25,7 @@ def verify(binary, root, backend):
     header = 'logging: {level: debug, file: {enabled: false}}\nchannels:\n'
     channel = f"""
   - id: CAMERA
-    file: '{root}/build/bus.jpg'
+    file: '{root}/dataset/images/bus.jpg'
     backend: {backend}
     model: '{root}/model/{model}'
     snapshot: CAMERA.jpg
@@ -64,6 +64,32 @@ def verify(binary, root, backend):
     image = Path('7.jpg').read_bytes()
     if not image or image != Path('8.jpg').read_bytes():
         raise RuntimeError('rendering mismatch')
+    # 3. 仅消费目录当前层，两张有效图片连续编号。子目录不参与。
+    sample = Path(root) / 'dataset/images/bus.jpg'
+    images = Path('images')
+    (images / 'nested').mkdir(parents=True)
+    for path in ('B.JPG', 'a.jpg', 'nested/ignored.jpg'):
+        (images / path).write_bytes(sample.read_bytes())
+    (images / 'bad.png').write_bytes(b'broken')
+    (images / 'notes.txt').write_text('ignored', encoding='utf-8')
+    legacy = f"file: '{sample}'"
+    directory = first.replace(legacy, 'source: {type: directory, path: images}')
+    output = run(binary, header + directory, True)
+    if ('camera=7 processed=2 dropped=0' not in output or
+            'camera=7 skipped_images=1' not in output or
+            'seq=1 detections=5 tracks=4' not in output):
+        raise RuntimeError(output)
+
+    # 4. 本地 MJPEG 必须读完整段，不能只解码第一个 JPEG。
+    Path('sequence.mjpeg').write_bytes(sample.read_bytes() * 3)
+    video = first.replace(legacy, 'source: {type: video, path: sequence.mjpeg}')
+    output = run(binary, header + video, True)
+    if ('camera=7 processed=3 dropped=0' not in output or
+            'seq=2 detections=5 tracks=4' not in output):
+        raise RuntimeError(output)
+    run(binary, header + directory + '    device: /dev/video0\n', False)
+    run(binary, header + directory.replace('directory', 'invalid'), False)
+    run(binary, header + directory.replace('path: images', 'path: absent'), False)
 
 
 if __name__ == '__main__':
