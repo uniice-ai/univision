@@ -50,7 +50,7 @@ ByteTrack 为算法参考，使用已导出的 YOLOv8n 权重，无需训练。�
 
 开发和发布镜像基于 Ubuntu 22.04 amd64，固定基础镜像摘要。Ubuntu 安全更新包仍随软件源变化。见[开发镜像](../../docker/Dockerfile.dev)、[运行镜像](../../docker/Dockerfile.runtime)与[组合配置](../../docker/compose.yaml)。开发、测试和生产分别使用 univision_dev、univision_test 和 univision_prod 前缀，追加平台及架构。生产镜像使用 UID 10001，仅从构建阶段复制 bin、lib、config，权重另挂载。
 
-[源码清单](../../third_libs/README.md)按上游版本提供 12 份源码。ROS 2 仅使用安装好的 Humble 及对应组件包，见[ROS 2 说明](../../ros2/README.md)。ONNX Runtime 1.20.1 由 [CPU 准备脚本](../../scripts/prepare_cpu.sh)校验 SDK，TensorRT 10.16.1.11 和 CUDA 12.9 由 [RTX 脚本](../../scripts/prepare_rtx.sh)按 [SHA-256 清单](../../scripts/rtx.sha256)解包。使用前核对厂商许可。
+[源码清单](../../third_libs/README.md)按上游版本提供 13 份源码。ROS 2 仅使用安装好的 Humble 及对应组件包，见[ROS 2 说明](../../ros2/README.md)。ONNX Runtime 1.20.1 由 [CPU 准备脚本](../../scripts/prepare_cpu.sh)校验 SDK，TensorRT 10.16.1.11 和 CUDA 12.9 由 [RTX 脚本](../../scripts/prepare_rtx.sh)按 [SHA-256 清单](../../scripts/rtx.sha256)解包。使用前核对厂商许可。
 
 ## 版本信息
 
@@ -69,3 +69,5 @@ ByteTrack 为算法参考，使用已导出的 YOLOv8n 权重，无需训练。�
 | Google Benchmark | 1.6.1-1 | [Apache-2.0](../../third_libs/benchmark/LICENSE) |
 
 开发与测试使用同一基础镜像摘要。选择 UNIVISION_SOURCE_DEPS 时五个库均从主仓的固定源码编译，运行镜像不包含测试和基准。系统传递依赖随安全更新变化。
+
+FFmpeg 4.4.2 源码及许可位于 [third_libs/ffmpeg](../../third_libs/ffmpeg)，归档校验值见 [common.tsv](../../third_libs/common.tsv)。RTX 编码使用 Ubuntu 22.04 的 libavcodec-dev、libavutil-dev 和 libswscale-dev，客户端探测还需要 libavformat-dev。具体编解码许可取决于实际分发的构建选项。

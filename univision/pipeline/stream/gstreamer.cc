@@ -6,11 +6,16 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
 
 #include <gst/app/gstappsrc.h>
+
+#ifdef UV_FFMPEG_NVENC
+#include "univision/pipeline/stream/nvenc.h"
+#endif
 
 #define UNIVISION_LOG_DISABLE_SHORT_MACROS
 #include "univision/common/log/log.h"
@@ -26,8 +31,13 @@ std::string EncoderChain(const std::string& encoder, int fps) {
     return "video/x-raw,format=I420 ! x264enc tune=zerolatency "
            "speed-preset=veryfast bitrate=2500 key-int-max=" + std::to_string(fps);
   }
-  if (encoder == "nvh264enc" || encoder == "mpph264enc" ||
-      encoder == "mpph265enc") {
+  if (encoder == "nvh264enc") {
+    // RTX 使用 NV12 输入。禁用 B 帧和前瞻，关键帧间隔约一秒，单位为帧。
+    return "video/x-raw,format=NV12 ! nvh264enc bitrate=2500 rc-mode=cbr "
+           "zerolatency=true bframes=0 rc-lookahead=0 gop-size=" +
+           std::to_string(fps);
+  }
+  if (encoder == "mpph264enc" || encoder == "mpph265enc") {
     return "video/x-raw,format=NV12 ! " + encoder;
   }
   if (encoder == "nvv4l2h264enc" || encoder == "nvv4l2h265enc") {
@@ -67,6 +77,11 @@ class Session {
            GST_STATE_CHANGE_FAILURE;
   }
 
+  // 先跳过原始输入，避免丢弃已编码的参考帧导致接收端花屏。
+  bool Full() const {
+    return gst_app_src_get_current_level_buffers(GST_APP_SRC(source_.get())) >= 2;
+  }
+
   bool Healthy() {
     while (auto* message = gst_bus_pop(bus_.get())) {
       const auto type = GST_MESSAGE_TYPE(message);
@@ -76,16 +91,16 @@ class Session {
     return true;
   }
 
-  bool Submit(const cv::Mat& frame, int fps) {
+  static GstBuffer* CopyBgr(const cv::Mat& frame) {
     // BGR 行跨度按 GStreamer 默认规则对齐至四字节，兼容非连续 ROI。
     const gsize bytes = static_cast<gsize>(frame.cols) * 3;
     const gsize stride = GST_ROUND_UP_4(bytes);
     auto* buffer = gst_buffer_new_allocate(nullptr, stride * frame.rows, nullptr);
-    if (!buffer) return false;
+    if (!buffer) return nullptr;
     GstMapInfo map{};
     if (!gst_buffer_map(buffer, &map, GST_MAP_WRITE)) {
       gst_buffer_unref(buffer);
-      return false;
+      return nullptr;
     }
     for (int row = 0; row < frame.rows; ++row) {
       auto* dst = map.data + row * stride;
@@ -93,12 +108,24 @@ class Session {
       std::memset(dst + bytes, 0, stride - bytes);
     }
     gst_buffer_unmap(buffer, &map);
+    return buffer;
+  }
+
+  bool Submit(GstBuffer* buffer, int fps) {
+    if (!buffer) return false;
+    // 每条会话建立独立时间原点，发布时钟与采集时钟不能混用。
+    const auto now = Clock::now();
+    if (!origin_) origin_ = now;
+    GST_BUFFER_PTS(buffer) =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(now - *origin_).count();
+    GST_BUFFER_DTS(buffer) = GST_BUFFER_PTS(buffer);
     GST_BUFFER_DURATION(buffer) = GST_SECOND / fps;
-    // appsrc 在所有返回路径接管 buffer，PTS 使用管线运行时钟。
+    // appsrc 在所有返回路径接管 buffer，包括下游断线时。
     return gst_app_src_push_buffer(GST_APP_SRC(source_.get()), buffer) == GST_FLOW_OK;
   }
 
  private:
+  std::optional<Clock::time_point> origin_;
   Element pipeline_;
   Element source_;
   std::unique_ptr<GstBus, Unref> bus_;
@@ -120,14 +147,26 @@ struct Stream::Impl {
     if (!gst_init_check(nullptr, nullptr, nullptr)) {
       throw std::runtime_error("GStreamer initialization failed");
     }
-    const std::string parser = encoder.find("265") == std::string::npos
-                                   ? "h264parse" : "h265parse";
-    description = "appsrc name=frames is-live=true format=time do-timestamp=true "
-                  "block=false max-buffers=2 max-bytes=0 leaky-type=downstream "
-                  "! video/x-raw,format=BGR,width=" + std::to_string(w) +
-                  ",height=" + std::to_string(h) + ",framerate=" +
-                  std::to_string(rate) + "/1 ! videoconvert ! " +
-                  EncoderChain(encoder, rate) + " ! " + parser +
+    const bool hevc =
+        encoder == "hevc_nvenc" || encoder.find("265") != std::string::npos;
+    const std::string parser = hevc ? "h265parse" : "h264parse";
+    const auto caps = ",width=" + std::to_string(w) + ",height=" +
+                      std::to_string(h) + ",framerate=" + std::to_string(rate) + "/1";
+    std::string chain;
+#ifdef UV_FFMPEG_NVENC
+    if (encoder == "h264_nvenc" || encoder == "hevc_nvenc") {
+      nvenc = std::make_unique<NvEncoder>(w, h, rate, hevc);
+      chain = hevc ? "video/x-h265" : "video/x-h264";
+      chain += ",stream-format=byte-stream,alignment=au" + caps;
+    }
+#endif
+    if (chain.empty()) {
+      chain = "video/x-raw,format=BGR" + caps + " ! videoconvert ! " +
+              EncoderChain(encoder, rate);
+    }
+    description = "appsrc name=frames is-live=true format=time "
+                  "block=false max-buffers=2 max-bytes=0 leaky-type=downstream ! " +
+                  chain + " ! " + parser +
                   " config-interval=-1 ! rtspclientsink name=publisher protocols=tcp "
                   "latency=100 tcp-timeout=3000000";
     // 构造期报告缺失插件；首次收到图像后才连接网络。
@@ -166,13 +205,16 @@ struct Stream::Impl {
       try {
         if (!session) session = std::make_unique<Session>(description, url);
         if (session->Healthy()) {
-          if (frame.empty()) continue;
+          if (frame.empty() || session->Full()) continue;
+          const bool first = !playing;
           if (!playing) {
             started = Clock::now();
             playing = session->Start();
           }
-          if (playing && session->Submit(frame, fps)) {
-            next = Clock::now() + std::chrono::nanoseconds(GST_SECOND / fps);
+          // 从本帧开始时间限速，避免把拷贝耗时重复计入帧间隔。
+          const auto submitted = Clock::now();
+          if (playing && session->Submit(Prepare(frame, first), fps)) {
+            next = submitted + std::chrono::nanoseconds(GST_SECOND / fps);
             if (Clock::now() - started > 10s) delay = 1s;
             continue;
           }
@@ -191,6 +233,18 @@ struct Stream::Impl {
     }
   }
 
+  GstBuffer* Prepare(const cv::Mat& frame, bool first) {
+#ifdef UV_FFMPEG_NVENC
+    if (nvenc) return nvenc->Encode(frame, first);
+#else
+    (void)first;
+#endif
+    return Session::CopyBgr(frame);
+  }
+
+#ifdef UV_FFMPEG_NVENC
+  std::unique_ptr<NvEncoder> nvenc;
+#endif
   const std::string url;
   const int width, height, fps;
   std::string description;

@@ -2,6 +2,21 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v0.5.0-beta] - 2026-12-22
+
+Add:
+1. 支持以 720p 和 1080p 输出 RTSP，覆盖 CPU H.264 和 RTX H.264、HEVC 编码。
+2. 增加客户端时间戳、关键帧间隔和媒体服务重启测试。
+
+Fix:
+1. 通过 FFmpeg 调用 NVENC，解决 GStreamer 1.20 编码预设与 RTX 5060 不兼容的问题。
+
+Docs:
+1. 补充 [ROS 2 双输出联调步骤](ros2/README.md)。
+2. 记录[实时推流与断线恢复的验证结果和兼容限制](docs/releases/v0.5.0-beta.md)。
+
+---
+
 [v0.4.0-beta] - 2026-12-22
 
 Add:

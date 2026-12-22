@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 image=${UNIVISION_TEST_IMAGE:-univision:dev-cpu-amd64}
+encoder=${UNIVISION_TEST_ENCODER:-x264enc}
+options=()
+case "$encoder" in
+  x264enc) ;;
+  nvh264enc|h264_nvenc|hevc_nvenc) options=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=compute,video,utility) ;;
+  *) echo "Use x264enc, nvh264enc, h264_nvenc or hevc_nvenc" >&2; exit 2 ;;
+esac
 media_image=bluenviron/mediamtx@sha256:59e43552f3be43695b70c19424dc2a42fcec18075f88d91561a24ac5d70a586c
 network=
 server=
@@ -34,7 +41,8 @@ wait_marker() {
 
 for height in 720 1080; do
   # 工作区只读，测试程序与插件缓存均位于临时容器内。
-  client=$(docker run -d --network "$network" --name univision_test_stream_amd64 \
+  client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
+    "${options[@]}" -e "UNIVISION_TEST_ENCODER=$encoder" \
     -u "$(id -u):$(id -g)" -v "$PWD:/workspace:ro" -w /workspace \
     -e HOME=/tmp -e UNIVISION_TEST_MEDIAMTX_HOST=media \
     -e 'OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp' \
@@ -42,7 +50,7 @@ for height in 720 1080; do
       source scripts/rtx_env.sh
       export LD_LIBRARY_PATH="$PWD/deploy/univision/lib:$PWD/build/sdk/onnxruntime-linux-x64-1.20.1/lib:$LD_LIBRARY_PATH"
       g++ -std=c++17 -I. test/pipeline/stream_test.cc -o /tmp/stream_test \
-        -Ldeploy/univision/lib -lunivision_pipeline $(pkg-config --libs --cflags opencv4) \
+        -Ldeploy/univision/lib -lunivision_pipeline $(pkg-config --libs --cflags opencv4 libavformat libavcodec libavutil) \
         -lgtest_main -lgtest -pthread
       exec timeout 120 /tmp/stream_test
     ')
