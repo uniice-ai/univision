@@ -9,7 +9,7 @@ Main 的职责由本文件定义，贯穿整个任务。加载专业角色时，
 以下规则适用于 Main、所有专业角色和 Subagent，每次接单及恢复任务时都要核对。
 
 - **默认在docker中构建、编译、测试、运行程序。** 写代码或编写测试用例的授权不含运行权限。用户明确授权后，只执行指定动作和环境中的操作。
-- **强制使用 Docker。** 本地和远程的项目构建、编译（含交叉编译）、测试程序构建、所有测试执行、程序运行与调试均须在 Docker 容器内进行。开发、测试和生产环境均须以 Docker 镜像交付并在容器内运行服务，指定构建docker image名称为 univision, 指定开发使用 container 为 univision_dev, 指定测试 container 为 univision_test, 指定发布container为 univision_release。
+- **强制使用 Docker。** 本地和远程的项目构建、编译（含交叉编译）、测试程序构建、所有测试执行、程序运行与调试均须在 Docker 容器内进行。开发、测试和生产环境均须以 Docker 镜像交付并在容器内运行服务，指定构建docker image名称为 univision, 指定开发使用 container 为 univision_dev_<platform>_<arch>，测试使用 container 为 univision_test_<platform>_<arch>，生产使用 container 为 univision_prod_<platform>_<arch>，其中 <arch> 为目标架构，<platform>为运行平台。Docker 镜像和容器的构建、运行和管理遵循[Docker 规范](.agents/specialties/docker.md)。
 - 宿主机可用于源码编辑、静态审查、文档维护、Docker 管理、驱动支持和必要的设备映射。Docker 不可用或缺少所需镜像、容器或配置时，暂停受影响的操作并报告缺项，禁止回退到宿主机直接执行。
 - **默认启用 GitManager，启用 Noter。** 仅按下文的明确请求临时启用。任务复杂、进入测试阶段或发现新技术都不会自动启用它们。
 - 允许进行git 提交、分支创建、git push、分支合并等。
