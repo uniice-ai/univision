@@ -14,6 +14,7 @@ Add:
 7. 检测器支持注入预处理器、推理引擎和解码器。独立通道与 ROS 2 可分别选择预处理，RTX 发布镜像增加 CUDA 张量转换。
 8. ONNX Runtime 和 TensorRT 支持按名称绑定多个静态 FP32 输入和输出，保留单张量接口。
 9. CUDA 图像处理器支持裁剪、缩放、等比填充和颜色转换，BGR 输入可同步只读借用。
+10. 增加四路 1080p 离线回放测试，逐路核对帧序号、检测、跟踪和事件，并采样进程内存。
 
 Fix:
 1. 修复 V4L2 帧号回绕后跟踪器持续拒帧的问题，过滤重复和迟到的驱动缓冲。
@@ -31,6 +32,7 @@ Docs:
 8. 补充[预处理配置](docs/wiki/image.md)和[检测器组件接入示例](docs/design/DES-0021.md)。
 9. 补充[多张量推理示例](docs/design/DES-0022.md)和跨后端验证方法。
 10. 增加 [CUDA 图像接口示例](docs/wiki/image.md)和[像素对照测试说明](docs/design/DES-0023.md)。
+11. 增加[四路回放复现步骤](docs/design/DES-0024.md)和 [CPU、RTX 测量结果](docs/validation.md)。
 
 ---
 

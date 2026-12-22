@@ -16,6 +16,7 @@
 | 同时使用 CPU 与 CUDA 预处理 | [配置](wiki/image.md) · [需求](req/REQ-0021.md) · [组件接入](design/DES-0021.md) |
 | 接入多输入与多输出模型 | [需求](req/REQ-0022.md) · [绑定示例](design/DES-0022.md) |
 | 使用 CUDA 处理主机图像 | [需求](req/REQ-0023.md) · [实现与验证](design/DES-0023.md) |
+| 测量四路 1080p 离线吞吐量 | [需求](req/REQ-0024.md) · [复现方法](design/DES-0024.md) |
 | 核对最初建议与示例 | [用户提供的实施计划原文](req/sources/original-plan.md)，2026-12-22 收到，未标版本 |
 | 查目标、边界和验收证据 | [REQ-0001 总体需求](req/REQ-0001.md) |
 | 复现相机稳定性验证 | [无设备检查与实机长测](wiki/camera-soak.md) |
