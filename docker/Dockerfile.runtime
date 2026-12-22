@@ -1,13 +1,28 @@
 ARG DEV_IMAGE=univision:dev-cpu-amd64
+ARG PLATFORM=cpu
 FROM ${DEV_IMAGE} AS builder
 # 仅在构建阶段解压 CPU SDK，运行阶段只复制动态库。
 COPY build/sdk/ort.tgz /tmp/ort.tgz
 RUN echo "67db4dc1561f1e3fd42e619575c82c601ef89849afc7ea85a003abbac1a1a105  /tmp/ort.tgz" | sha256sum -c - && \
     mkdir /opt/ort && tar xzf /tmp/ort.tgz -C /opt/ort --strip-components=1
 COPY . /workspace/
+
+FROM builder AS build-cpu
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUNIVISION_BUILD_EXAMPLES=OFF \
       -DUNIVISION_WITH_OPENCV=ON -DUNIVISION_WITH_ONNX=ON -DCMAKE_PREFIX_PATH=/opt/ort && \
     cmake --build build -j4 && cp -a /opt/ort/lib/libonnxruntime.so* deploy/univision/lib/
+
+FROM builder AS build-rtx
+# 由 --build-context nvidia=build/nvidia/sdk/usr 提供目标平台 SDK。
+RUN --mount=type=bind,from=nvidia,target=/opt/nvidia \
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUNIVISION_BUILD_EXAMPLES=OFF \
+      -DUNIVISION_WITH_OPENCV=ON -DUNIVISION_WITH_ONNX=ON -DUNIVISION_WITH_TENSORRT=ON \
+      -DCUDAToolkit_ROOT=/opt/nvidia/local/cuda-12.9 -DCMAKE_PREFIX_PATH="/opt/ort;/opt/nvidia" && \
+    cmake --build build -j4 && cp -a /opt/ort/lib/libonnxruntime.so* \
+      /opt/nvidia/lib/x86_64-linux-gnu/libnvinfer.so.10* \
+      /opt/nvidia/local/cuda-12.9/lib64/libcudart.so* deploy/univision/lib/
+
+FROM build-${PLATFORM} AS artifacts
 
 FROM ubuntu:22.04@sha256:4f838adc7181d9039ac795a7d0aba05a9bd9ecd480d294483169c5def983b64d
 ARG DEBIAN_FRONTEND=noninteractive
@@ -16,9 +31,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       gstreamer1.0-plugins-ugly gstreamer1.0-plugins-good gstreamer1.0-rtsp && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /deploy/univision
-COPY --from=builder /workspace/deploy/univision/bin/ bin/
-COPY --from=builder /workspace/deploy/univision/lib/ lib/
-COPY --from=builder /workspace/deploy/univision/config/ config/
+COPY --from=artifacts /workspace/deploy/univision/bin/ bin/
+COPY --from=artifacts /workspace/deploy/univision/lib/ lib/
+COPY --from=artifacts /workspace/deploy/univision/config/ config/
 RUN mkdir logs && chown 10001:10001 logs
 ENV LD_LIBRARY_PATH=/deploy/univision/lib
 USER 10001:10001
