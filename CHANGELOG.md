@@ -2,7 +2,7 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
-[Unreleased]
+[v1.0.0-rc] - 2026-12-22
 
 Add:
 1. 新增原图与带框 RTSP 双路订阅测试，覆盖 CPU 软件编码和 RTX 硬件编码。
@@ -24,6 +24,7 @@ Docs:
 2. 增加 [MediaMTX 启动与源码恢复说明](media_server/README.md)。
 3. 补充[发布镜像复核步骤](docs/wiki/deployment.md)与[容器验收笔记](docs/notes/linux/runtime-evidence.md)。
 4. 增加 [ROS 2 事件收包和 DDS 确认时序对照](ros2/README.md)与复现脚本。
+5. 汇总[候选版升级步骤和逐阶段验收范围](docs/releases/v1.0.0-rc.md)。
 
 ---
 
