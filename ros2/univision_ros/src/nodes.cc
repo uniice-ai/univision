@@ -11,18 +11,12 @@
 #include <stdexcept>
 #include <utility>
 
-#if __has_include(<camera_info_manager/camera_info_manager.hpp>)
-#include <camera_info_manager/camera_info_manager.hpp>
-#else
-#include <camera_info_manager/camera_info_manager.h>
-#endif
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
 
-#include "univision/camera/camera.h"
 #include "univision/inference/detector.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
@@ -30,7 +24,6 @@
 namespace uniice::vision::ros {
 using namespace std::chrono_literals;
 using Options = rclcpp::NodeOptions;
-using Info = sensor_msgs::msg::CameraInfo;
 using Compressed = sensor_msgs::msg::CompressedImage;
 using Report = diagnostic_msgs::msg::DiagnosticArray;
 using Clock = std::chrono::steady_clock;
@@ -43,68 +36,6 @@ using Subscription = typename rclcpp::Subscription<T>::SharedPtr;
 const auto kImages = rclcpp::QoS(2).best_effort();
 const auto kResults = rclcpp::QoS(5).best_effort();
 const auto kEvents = rclcpp::QoS(50).reliable();
-
-class CameraNode final : public rclcpp::Node {
- public:
-  explicit CameraNode(const Options& options) : Node("camera_node", options) {
-    camera::CameraConfig config;
-    config.device = declare_parameter("device", config.device);
-    config.camera_id = declare_parameter<int>("camera_id", 0);
-    config.width = declare_parameter<int>("width", 640);
-    config.height = declare_parameter<int>("height", 480);
-    config.fps = declare_parameter<int>("fps", 30);
-    frame_id_ = declare_parameter<std::string>("frame_id", "front_optical");
-    calibration_ = std::make_unique<camera_info_manager::CameraInfoManager>(
-        this, frame_id_, declare_parameter<std::string>("camera_info_url", ""));
-    raw_ = create_publisher<Image>("image_raw", kImages);
-    info_ = create_publisher<Info>("camera_info", kImages);
-    frames_ = create_publisher<Frame>("internal/frames", kImages);
-    camera_ = camera::MakeV4L2Camera();
-    auto status = camera_->Open(config);
-    if (status.ok()) {
-      status = camera_->Start([this](core::FrameConstPtr frame) {
-        Publish(*frame);
-      });
-    }
-    if (!status.ok()) throw std::runtime_error(status.message);
-  }
-
-  ~CameraNode() override { camera_->Close(); }
-
- private:
-  void Publish(const core::ImageFrame& frame) {
-    // 1. 驱动单调时钟不可直接当 ROS 时间，独立保留原始采集键。
-    Frame out;
-    out.key = ToMessage(frame.key);
-    std_msgs::msg::Header header;
-    header.stamp = now();
-    header.frame_id = frame_id_;
-    auto& plane = frame.planes.front();
-    cv::Mat yuyv(frame.height, frame.width, CV_8UC2,
-                 const_cast<uint8_t*>(frame.buffer->data() + plane.offset),
-                 plane.stride);
-    cv::Mat bgr;
-    cv::cvtColor(yuyv, bgr, cv::COLOR_YUV2BGR_YUYV);
-    out.image = ToImage(bgr, header);
-
-    // 2. 禁止将不同分辨率的标定冒充当前帧内参。
-    auto info = calibration_->getCameraInfo();
-    if (info.width != frame.width || info.height != frame.height) info = Info{};
-    info.width = frame.width;
-    info.height = frame.height;
-    info.header = header;
-    info_->publish(info);
-    raw_->publish(out.image);
-    frames_->publish(out);
-  }
-
-  std::string frame_id_;
-  std::unique_ptr<camera_info_manager::CameraInfoManager> calibration_;
-  Publisher<Image> raw_;
-  Publisher<Info> info_;
-  Publisher<Frame> frames_;
-  std::unique_ptr<camera::ICamera> camera_;
-};
 
 class DetectionNode final : public rclcpp::Node {
  public:
@@ -502,7 +433,6 @@ class DiagnosticsNode final : public rclcpp::Node {
 
 }  // namespace uniice::vision::ros
 
-RCLCPP_COMPONENTS_REGISTER_NODE(uniice::vision::ros::CameraNode)
 RCLCPP_COMPONENTS_REGISTER_NODE(uniice::vision::ros::DetectionNode)
 RCLCPP_COMPONENTS_REGISTER_NODE(uniice::vision::ros::TrackingNode)
 RCLCPP_COMPONENTS_REGISTER_NODE(uniice::vision::ros::EventNode)

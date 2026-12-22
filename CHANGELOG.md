@@ -2,6 +2,20 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[Unreleased]
+
+Add:
+1. ROS 2 相机节点支持通过 Launch 设置分辨率、帧率和 YUYV、MJPEG 格式，采用两帧队列独立发布。
+2. 新增相机话题 QoS、标定、时间戳及异常输入的进程内测试。
+
+Fix:
+1. 打开相机前检查参数，丢弃截短图像并继续处理后续有效帧。
+
+Docs:
+1. 补充[相机发布与标定说明](ros2/README.md)及[验证范围](docs/validation.md)。
+
+---
+
 [v1.0.0-alpha] - 2026-12-22
 
 Add:

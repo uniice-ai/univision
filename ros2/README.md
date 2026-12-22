@@ -126,3 +126,11 @@ test/ros2/stream.sh component
 | Component | 163 / 163 / 163 | 50–78 | 19–21 / 135–137 | 组件容器正常退出 |
 
 以上为 Linux amd64 离线实测，样本序号随调度和编码缓冲而变。测试替代采集与检测，未接入实际相机，不据此推断推理性能、长期稳定性或外网恢复时间。
+
+## 相机发布与标定验证
+
+独立节点和组件共用 `width`、`height`、`fps`、`format` 参数。默认使用 640×480、30 FPS、yuyv，支持 mjpeg。YUYV 宽度须为偶数。比如在设备明确支持的情况下，可为上述 Launch 命令追加 `width:=1920 height:=1080 fps:=30 format:=mjpeg`。参数在打开设备前检查，驱动协商不成功时启动失败。
+
+1. 采集回调记录 ROS 时间并转交只读帧。发布线程独立解码，队列最多两帧，队满时丢弃最旧项，退出时报告 queue_evicted。
+2. 原图、标定及内部图像使用相同的 Header。设备时钟域和纳秒时间保存在 internal/frames 的 key 中。camera_info_url 使用容器内可读的标定文件地址，尺寸不符时按未标定发布。
+3. 在前述 Humble 测试容器编译后执行 `ctest --test-dir build/ros2/build/univision_ros -R camera_node_test --output-on-failure`。该用例用模拟设备和真实的进程内订阅，不打开摄像头。

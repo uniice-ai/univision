@@ -83,3 +83,7 @@ python3 test/pipeline/resource_replay.py tensorrt
 两次均处理 600 帧，丢帧为 0。每帧 5 个检测和 4 条轨迹，整段只触发 3 次行人出现。首帧写快照，其余帧不绘图。本地处理从解码后计时，包含输入复制、检测、跟踪和事件判断。回放不按实时时钟限速。CPU 测量期间另有 ROS 构建负载，结果仅供复现实验参考。短测无法证明 24 小时内存稳定性。
 
 ROS 2 在切换源码快照后曾混用旧节点对象和新绘制库。使用 colcon 的 `--cmake-clean-first` 重新编译，Humble 断网容器中 CTest 1/1、同步 1/1、烟测 2/2、ONNX 回放 1/1 通过。Linux 节点增加链接期未解析符号检查。
+
+## UV-009 · Humble 相机发布
+
+Linux amd64 的 univision:ros2-amd64 容器断网运行。模拟 ICamera 交付带偏移和行填充的 2×2 YUYV 帧，以及 8×8 JPEG。订阅三个真实发布端，检查 Best Effort、Keep Last 2、BGR 通道顺序、标定匹配与失配、ROS 消息头和独立单调采集键。另验证非法参数不打开设备、截短平面不发布、下一帧恢复和析构关闭。相机节点与同步 CTest 均通过。未据此推断物理相机帧率、标定精度或跨机 DDS 质量。
