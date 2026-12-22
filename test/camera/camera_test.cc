@@ -1,5 +1,6 @@
 #include "univision/camera/camera.h"
 
+#include <array>
 #include <chrono>
 #include <future>
 #include <memory>
@@ -28,6 +29,9 @@ class DisconnectingSource final : public internal::Source {
     if (!std::exchange(available_, false)) return false;
     auto image = std::make_shared<core::ImageFrame>();
     image->key = {id_, session, 0, 0, core::ClockDomain::kUnknown};
+    auto buffer = std::make_shared<core::Buffer>(1);
+    buffer->data()[0] = static_cast<uint8_t>(session);
+    image->buffer = std::move(buffer);
     *frame = std::move(image);
     return true;
   }
@@ -89,6 +93,39 @@ TEST(CameraTest, ReconnectIsIndependentOfOtherCameraCallback) {
   EXPECT_EQ(frame->key.sequence, 0u);
   EXPECT_TRUE(fast->Start([](auto) {}).ok());
   EXPECT_TRUE(fast->Close().ok());
+}
+
+TEST(CameraTest, FourChannelsKeepOldFramesAcrossIndependentReconnects) {
+  using Frame = core::FrameConstPtr;
+  std::array<std::promise<Frame>, 4> initial;
+  std::array<std::promise<Frame>, 4> recovered;
+  std::array<std::unique_ptr<ICamera>, 4> cameras;
+  const auto deadline = std::chrono::steady_clock::now() + 3s;
+  // 1. 四个独立模拟设备同时进入断流恢复，两个会话均从序号零开始。
+  for (size_t i = 0; i < cameras.size(); ++i) {
+    cameras[i] = internal::MakeCamera(std::make_unique<DisconnectingSource>());
+    CameraConfig config;
+    config.camera_id = i;
+    ASSERT_TRUE(cameras[i]->Open(config).ok());
+    ASSERT_TRUE(cameras[i]->Start([&, i](Frame frame) {
+      if (frame->key.session_id == 1) initial[i].set_value(frame);
+      if (frame->key.session_id == 2) recovered[i].set_value(frame);
+    }).ok());
+  }
+  // 2. 共享同一截止时间，避免逐路等待掩盖恢复延迟。
+  for (size_t i = 0; i < cameras.size(); ++i) {
+    auto ready = recovered[i].get_future();
+    ASSERT_EQ(ready.wait_until(deadline), std::future_status::ready);
+    ASSERT_TRUE(cameras[i]->Close().ok());
+    auto old = initial[i].get_future().get();
+    auto current = ready.get();
+    EXPECT_EQ(old->key.camera_id, i);
+    EXPECT_EQ(current->key.camera_id, i);
+    EXPECT_EQ(old->key.sequence, current->key.sequence);
+    EXPECT_EQ(old->buffer->data()[0], 1);
+    EXPECT_EQ(current->buffer->data()[0], 2);
+    EXPECT_NE(old->buffer, current->buffer);
+  }
 }
 
 }  // namespace
