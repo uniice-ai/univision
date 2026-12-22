@@ -11,3 +11,8 @@
 - 故障证据查 docs/troubleshooting/。通用笔记仅在已存在时索引 docs/notes/，知识检索不自动启用 Noter。
 
 以上为项目根相对位置。实际存在后再添加相对链接。索引行记录主题、适用版本、权威位置、核实日期和失效条件。跨版本结论需回到原文核实。
+
+## 视觉基础
+
+- [V4L2 缓冲区使用权](../../docs/notes/media/capture-ownership.md)适用 Linux MMAP，2026-12-22 核对内核接口。更换内存模型后复核。
+- [实时推流背压](../../docs/notes/media/live-backpressure.md)适用 GStreamer 1.20 及以上，2026-12-22 核对 appsrc 和 queue。更换插件或要求无损录像时复核。
