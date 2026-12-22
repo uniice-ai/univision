@@ -5,7 +5,6 @@
 namespace uniice::vision::inference {
 
 std::size_t Elements(const Shape& shape) {
-  constexpr std::size_t kMaxElements = 64 * 1024 * 1024;
   std::size_t total = 1;
   for (auto dim : shape) {
     // 先检查乘法上界，避免不可信模型的维度乘积溢出。

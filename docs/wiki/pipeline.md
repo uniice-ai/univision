@@ -1,5 +1,6 @@
 # 感知流水线
 
+按需接入单个模块时可查[链接目标和外部轨迹约定](../design/DES-0017.md)。
 每路相机独占一个采集线程、推理会话和跟踪状态。独立运行时以 `channels` 数组配置多路输入，示例见 [camera.yaml](../../config/camera.yaml) 与 [replay.yaml](../../config/replay.yaml)。
 
 1. V4L2 单平面 MMAP 采集后复制到主机池，再归还驱动。每次重连递增 session。队列最多保留两帧，满时淘汰旧帧。文件回放按声明帧率合成时间戳并尽快处理，不做实时限速。
@@ -125,7 +126,8 @@ channels:
 | 条件类型 | 除 type 外可用字段 |
 | --- | --- |
 | class_filter | classes |
-| confidence、object_count | minimum |
+| confidence | minimum |
+| object_count | minimum，另可选 region，省略时统计全图 |
 | region_enter、region_exit | region |
 | region_stay | region、duration_ms |
 | line_crossing | line、direction |

@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 #include <opencv2/core.hpp>
+#include <opencv2/core/version.hpp>
 #include <opencv2/videoio.hpp>
 
 extern "C" {
@@ -30,7 +31,7 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-// 测试专用 MediaMTX，使用默认 TCP 端口。服务停止后容器名可能暂时无法解析。
+// RTSP 控制连接始终使用 TCP 8554，媒体包另选 TCP 或 UDP。
 bool Listening(const char* host) {
   addrinfo hints{};
   hints.ai_family = AF_INET;
@@ -69,6 +70,11 @@ constexpr int kBlock = 16;
 
 cv::Mat MakeFrame(cv::Size size, int level, int sequence) {
   cv::Mat frame(size, CV_8UC3, cv::Scalar::all(level));
+  // 平移固定纹理，避开顶部序号。整帧平均亮度仍用于区分重启前后的画面。
+  cv::RNG rng(42);
+  const int x = (sequence * 4) % (size.width - 192);
+  auto patch = frame(cv::Rect(x, size.height - 192, 192, 192));
+  rng.fill(patch, cv::RNG::UNIFORM, 0, 256);
   for (int bit = 0; bit < kBits; ++bit) {
     auto block = frame(cv::Rect(bit * kBlock, 0, kBlock, kBlock));
     block.setTo(cv::Scalar::all((sequence >> bit) & 1 ? 240 : 16));
@@ -81,7 +87,14 @@ void VerifySequence(const std::string& url, cv::Size size, int level,
                     int* previous) {
   const auto deadline = Clock::now() + 30s;
   do {
+    // OpenCV 的 rtsp_transport 由外部脚本设置。旧版由测试进程总超时兜底。
+#if CV_VERSION_MAJOR > 4 || (CV_VERSION_MAJOR == 4 && CV_VERSION_MINOR >= 6)
+    cv::VideoCapture reader(url, cv::CAP_FFMPEG,
+                            {cv::CAP_PROP_OPEN_TIMEOUT_MSEC, 10000,
+                             cv::CAP_PROP_READ_TIMEOUT_MSEC, 8000});
+#else
     cv::VideoCapture reader(url, cv::CAP_FFMPEG);
+#endif
     cv::Mat frame;
     int count = 0;
     while (Clock::now() < deadline && reader.read(frame)) {
@@ -104,29 +117,31 @@ void VerifySequence(const std::string& url, cv::Size size, int level,
 }
 
 // 每次重连都从探测结束后的首个关键帧开始独立计时，RTSP 新会话允许重置时间戳。
-void VerifyTiming(const std::string& url, cv::Size size, bool hevc, int gop) {
-  AVFormatContext* context = avformat_alloc_context();
-  ASSERT_NE(context, nullptr);
+void VerifyTiming(const std::string& url, const std::string& transport,
+                  cv::Size size, bool hevc, int gop) {
   auto deadline = Clock::now() + 12s;
+  // 从申请资源起就接管所有权，断言失败时同时释放字典、包和会话。
+  struct Input {
+    AVFormatContext* context = avformat_alloc_context();
+    AVDictionary* options = nullptr;
+    AVPacket* packet = av_packet_alloc();
+    ~Input() {
+      av_packet_free(&packet);
+      avformat_close_input(&context);
+      av_dict_free(&options);
+    }
+  } input;
+  auto*& context = input.context;
+  ASSERT_NE(context, nullptr);
+  ASSERT_NE(input.packet, nullptr);
   context->interrupt_callback = {
       [](void* opaque) -> int {
         return Clock::now() >= *static_cast<Clock::time_point*>(opaque);
       },
       &deadline};
-  AVDictionary* options = nullptr;
-  av_dict_set(&options, "rtsp_transport", "tcp", 0);
-  const int opened = avformat_open_input(&context, url.c_str(), nullptr, &options);
-  av_dict_free(&options);
-  ASSERT_GE(opened, 0);
-  struct Input {
-    AVFormatContext* context;
-    AVPacket* packet;
-    ~Input() {
-      av_packet_free(&packet);
-      avformat_close_input(&context);
-    }
-  } input{context, av_packet_alloc()};
-  ASSERT_NE(input.packet, nullptr);
+  ASSERT_GE(av_dict_set(&input.options, "rtsp_transport", transport.c_str(), 0), 0);
+  ASSERT_GE(avformat_open_input(&context, url.c_str(), nullptr, &input.options), 0);
+  ASSERT_EQ(av_dict_get(input.options, "rtsp_transport", nullptr, 0), nullptr);
   // 只统计流信息探测完成后的实时包，排除 FFmpeg 为探测分辨率缓存的包。
   context->flags |= AVFMT_FLAG_NOBUFFER;
   ASSERT_GE(avformat_find_stream_info(context, nullptr), 0);
@@ -138,6 +153,7 @@ void VerifyTiming(const std::string& url, cv::Size size, bool hevc, int gop) {
 
   // 取两个完整 GOP，核对关键帧间隔、帧率和逐帧 PTS。
   int keyframes = 0;
+  uint64_t payload_bytes = 0;
   int frames = 0;
   int64_t first = 0;
   int64_t previous = 0;
@@ -150,6 +166,9 @@ void VerifyTiming(const std::string& url, cv::Size size, bool hevc, int gop) {
       ++keyframes;
     }
     if (keyframes == 0) continue;
+    // 左闭右开，第三个关键帧只给出时间终点，不计入前两个 GOP 的负载。
+    ASSERT_GT(packet->size, 0);
+    if (keyframes < 3) payload_bytes += static_cast<uint64_t>(packet->size);
     ASSERT_NE(packet->pts, AV_NOPTS_VALUE);
     if (frames == 0) {
       first = packet->pts;
@@ -161,19 +180,28 @@ void VerifyTiming(const std::string& url, cv::Size size, bool hevc, int gop) {
   }
   ASSERT_EQ(keyframes, 3);
   const double seconds = (previous - first) * av_q2d(stream->time_base);
+  ASSERT_GT(seconds, 0.0);
+  ASSERT_GT(payload_bytes, 0u);
+  const double kbps = payload_bytes * 8.0 / (seconds * 1000.0);
   const double fps = (frames - 1) / seconds;
-  std::cout << (hevc ? "HEVC " : "H264 ") << size << " GOP=" << gop
+  std::cout << (hevc ? "HEVC " : "H264 ") << size << " transport=" << transport
+            << " GOP=" << gop
             << " frames=" << frames
-            << " pts_span_s=" << seconds << " fps=" << fps << std::endl;
+            << " pts_span_s=" << seconds << " fps=" << fps
+            << " payload_bytes=" << payload_bytes << " video_kbps=" << kbps
+            << std::endl;
   EXPECT_NEAR(fps, 15.0, 1.0);
 }
-
 
 class StreamIntegration : public testing::TestWithParam<cv::Size> {};
 
 TEST_P(StreamIntegration, ReconnectsAfterMediaServerRestart) {
   const char* host = std::getenv("UNIVISION_TEST_MEDIAMTX_HOST");
   if (!host || !*host) GTEST_SKIP() << "requires a disposable MediaMTX server";
+  const char* requested = std::getenv("UNIVISION_TEST_TRANSPORT");
+  const std::string transport = requested ? requested : "tcp";
+  ASSERT_TRUE(transport == "tcp" || transport == "udp")
+      << "UNIVISION_TEST_TRANSPORT must be tcp or udp";
   ASSERT_TRUE(WaitForServer(host, true));
   const auto size = GetParam();
   const char* selected = std::getenv("UNIVISION_TEST_ENCODER");
@@ -184,17 +212,21 @@ TEST_P(StreamIntegration, ReconnectsAfterMediaServerRestart) {
   const bool custom = size.height == 720;
   const int gop = custom ? 10 : 15;
   std::unique_ptr<Stream> publisher;
-  if (custom) {
+  // TCP 1080p 保留旧构造入口，UDP 1080p 只替换传输协议。
+  if (custom || transport == "udp") {
     StreamConfig config;
     config.url = url;
     config.width = size.width;
     config.height = size.height;
     config.fps = 15;
     config.encoder = encoder;
-    config.bitrate_kbps = 1800;
-    config.gop = gop;
-    config.capacity = 2;
-    config.reconnect_interval_ms = 500;
+    config.transport = transport;
+    if (custom) {
+      config.bitrate_kbps = 1800;
+      config.gop = gop;
+      config.capacity = 2;
+      config.reconnect_interval_ms = 500;
+    }
     publisher = std::make_unique<Stream>(config);
   } else {
     publisher = std::make_unique<Stream>(url, size.width, size.height, 15, encoder);
@@ -220,7 +252,7 @@ TEST_P(StreamIntegration, ReconnectsAfterMediaServerRestart) {
 
   int previous = 0;
   ASSERT_NO_FATAL_FAILURE(VerifySequence(url, size, 40, &previous));
-  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, size, hevc, gop));
+  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, transport, size, hevc, gop));
   std::cout << "UNIVISION_RESTART_READY " << id << std::endl;
 
   // 2. 观察真实断开，再恢复同一发布实例并确认新的画面。
@@ -229,7 +261,7 @@ TEST_P(StreamIntegration, ReconnectsAfterMediaServerRestart) {
   std::cout << "UNIVISION_SERVER_DOWN " << id << std::endl;
   ASSERT_TRUE(WaitForServer(host, true));
   ASSERT_NO_FATAL_FAILURE(VerifySequence(url, size, 200, &previous));
-  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, size, hevc, gop));
+  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, transport, size, hevc, gop));
 }
 
 INSTANTIATE_TEST_SUITE_P(Resolution, StreamIntegration,

@@ -45,10 +45,10 @@ while IFS='=' read -r package version; do
 done </runtime.lock
 dpkg-query -W -f='${binary:Package}=${Version}\n'
 sha256sum bin/univision lib/*.so* config/*.yaml dataset/images/bus.jpg
-for name in camera directory video replay; do test -s "config/$name.yaml"; done
+for name in camera directory video replay region-count; do test -s "config/$name.yaml"; done
 config=config/replay.yaml
 if [[ $1 == rtx ]]; then
-  sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/' "$config" >build/rtx.yaml
+  sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/;s/preprocess: auto/preprocess: cuda/' "$config" >build/rtx.yaml
   config=build/rtx.yaml
   sha256sum model/yolov8n.engine "$config"
 else
@@ -56,11 +56,28 @@ else
   sha256sum model/yolov8n.onnx
 fi
 
+# 强制使用容量为一的事件出口，验证满载等待与关机排空。
+cp "$config" build/events.yaml
+printf "\nevent_output: {path: build/events.jsonl, capacity: 1}\n" >>build/events.yaml
+config=build/events.yaml
+
 # 3. 检测、跟踪、事件和快照分别验收，防止可选输出失败但进程正常退出。
 timeout 60 ./bin/univision "$config" 2>&1 | tee build/replay.log
 grep -Fq 'detections=5 tracks=4' build/replay.log
 grep -Fq 'processed=1 dropped=0' build/replay.log
 [[ $(grep -c 'rule=1 track=' build/replay.log) == 3 ]]
 test -s build/annotated.jpg
+[[ $(wc -l <build/events.jsonl) == 3 ]]
+[[ $(grep -c '"rule_id":1,' build/events.jsonl) == 3 ]]
+# 4. 直接验证随镜像交付的区域计数配置，右区未达阈值不得触发。
+region=config/region-count.yaml
+if [[ $1 == rtx ]]; then
+  sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/' "$region" >build/region.yaml
+  region=build/region.yaml
+fi
+test -L ./bin/univision_app
+timeout 60 ./bin/univision_app --config "$region"
+[[ $(wc -l <build/region-count.jsonl) == 1 ]]
+grep -Fq '"rule_id":101,"track_id":0,"name":"left_crowd"' build/region-count.jsonl
 echo "PASS $1 $2"
 CHECK

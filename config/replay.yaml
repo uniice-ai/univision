@@ -3,11 +3,15 @@ logging:
   level: debug
   console:
     enabled: true
+# 可选事件文件，父目录需可写。生产部署请挂载持久化目录。
+# event_output: {path: events.jsonl, capacity: 128}
 channels:
   - id: 0
     file: dataset/images/bus.jpg
     fps: 30
     backend: onnx
+    # 各通道可分别指定 cpu、cuda 或 rga。auto 沿用构建时启用的加速器。
+    preprocess: auto
     score_threshold: 0.25
     max_missing: 30
     iou_threshold: 0.45

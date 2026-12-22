@@ -20,14 +20,16 @@ channels:
     source: {type: directory, path: $work/images}
     model: model/yolov8n.onnx
     backend: onnx
+    # 即使使用带 CUDA 的构建，软件编码测试也不依赖 GPU 映射。
+    preprocess: cpu
     snapshot: $work/absent/first.jpg
     streams:
       - source: raw
         encoder: &encoder {backend: $encoder, codec: $codec, width: 810, height: 1080, fps: 15, gop: 10}
-        rtsp: {url: rtsp://media:8554/raw, transport: tcp, reconnect_interval_ms: 500}
+        rtsp: {url: rtsp://media:8554/raw, transport: $UNIVISION_TEST_TRANSPORT, reconnect_interval_ms: 500}
       - source: annotated
         encoder: *encoder
-        rtsp: {url: rtsp://media:8554/annotated, transport: tcp, reconnect_interval_ms: 500}
+        rtsp: {url: rtsp://media:8554/annotated, transport: $UNIVISION_TEST_TRANSPORT, reconnect_interval_ms: 500}
 YAML
 
 # 2. 同一进程贯穿整个测试。仅输出故障、阶段计数和退出摘要。

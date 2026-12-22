@@ -2,12 +2,42 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 #include <opencv2/imgproc.hpp>
 
 namespace uniice::vision::inference {
 namespace {
+
+TEST(CudaImage, SelectsCpuAndCudaIndependentlyForBothLayouts) {
+  const auto cpu = image::MakeTensorProcessor("cpu");
+  const auto cuda = image::MakeTensorProcessor("cuda");
+  EXPECT_THROW(image::MakeTensorProcessor("rga"), std::invalid_argument);
+  core::ImageFrame frame;
+  frame.width = 17;
+  frame.height = 13;
+  frame.format = core::PixelFormat::kBgr8;
+  auto buffer = std::make_shared<core::Buffer>(17 * 13 * 3);
+  for (std::size_t i = 0; i < buffer->size(); ++i) buffer->data()[i] = i % 251;
+  frame.planes = {{0, 17 * 3, buffer->size()}};
+  frame.buffer = buffer;
+  for (bool channels_first : {true, false}) {
+    const image::TensorOptions options{32, 0.5f, channels_first};
+    const auto expected = cpu->Prepare(frame, 32, 32, options);
+    const auto result = cuda->Prepare(frame, 32, 32, options);
+    ASSERT_EQ(result.rgb.size(), expected.rgb.size());
+    EXPECT_EQ(result.top, expected.top);
+    EXPECT_EQ(result.height, expected.height);
+    EXPECT_FLOAT_EQ(result.rgb.front(), 16.f);
+    for (std::size_t i = 0; i < result.rgb.size(); ++i) {
+      ASSERT_EQ(result.rgb[i], expected.rgb[i]) << i;
+    }
+  }
+  // 自动后端及三参数兼容入口在 CUDA 构建中应使用相同内核。
+  EXPECT_EQ(Prepare(frame, 32, 32).rgb,
+            cuda->Prepare(frame, 32, 32, {114, 1.f / 255, true}).rgb);
+}
 
 // 同一块带偏移与跨行填充的输入反复借还。归还后马上覆盖，检查上次输出独立。
 TEST(CudaImage, MatchesOpenCvAfterImmediateBufferReuse) {
@@ -56,8 +86,8 @@ TEST(CudaImage, MatchesOpenCvAfterImmediateBufferReuse) {
     }
   }
   RecordProperty("max_error_rgb8", std::to_string(max_error));
-  // OpenCV 定点系数与浮点插值允许一个 RGB8 量化级的舍入偏差。
-  EXPECT_LE(max_error, 1.0001);
+  // 固定样本逐像素一致，仅保留归一化浮点往返误差。
+  EXPECT_LE(max_error, 0.0001);
 }
 
 }  // namespace

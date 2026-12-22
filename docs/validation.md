@@ -198,3 +198,198 @@ amd64 的 univision:ros2-amd64 容器中，Humble 两个包完成构建。CTest 
 amd64 Docker 中 CPU 13/13、RTX 14/14 项 CTest 通过。新增快速交叉序列以两个宽 10 像素的框从横坐标 0 和 48 相向移动，每帧移动 6 像素，输入帧号为 1、2、3、6、7，按位置排序。第 6 帧顺序互换后，ID 1 仍向右，ID 2 仍向左，轨迹长度仅累计真实观测。
 
 Humble 容器重新构建两个包，CTest 3/3、进程烟测 3/3、模型回放 1/1 通过。[独立跟踪节点测试](../test/ros2/track_state.py)以 max_missing=1 输入 8 帧模拟检测。首次丢失后恢复原 ID，持续时间 200 毫秒。再次丢失后仅出现一次移除，重连后路径与持续时间归零重建。两个话题的当前帧 Header 一致，旧话题始终只发布活动目标。该验证不代表真实拥挤场景的跟踪准确率。
+
+### 2026-12-22 · UV-010 设备能力与 720p 短测
+
+在 amd64 的 univision:dev-cpu-amd64 断网容器中，只读枚举 /dev/video0。驱动公布的 MJPG 和 YUYV 最高尺寸均为 1280×720，该尺寸下 MJPG 支持 30、15 FPS，YUYV 支持 10 FPS。没有 1920×1080 模式。采集前后两次枚举完全一致。无设备检查通过，/dev/null 如预期返回枚举错误。
+
+按[采样步骤](wiki/camera-soak.md)单路申请 1280×720 MJPEG、30 FPS、10 秒，不保存、解码或外发图像。含启动与关闭耗时 10.1926 秒，收到 283 帧，首末回调间平均 29.8466 FPS，驱动序号缺口 1，无效帧 0，重连 0，最大回调间隔 36.35 毫秒，有效载荷 35.66 Mbit/s，结束时进程 RSS 3704 KiB。序号缺口的具体原因未确定。当前结果不能证明零丢帧、1080p 采集、四路带宽或 24 小时稳定性。
+
+## A11 · YOLO CPU 工作流（2026-12-22）
+
+amd64 断网容器 `univision:dev-yolo-cpu-amd64`，Ultralytics 8.3.228、PyTorch 2.8.0+cpu、ONNX Runtime 1.20.1。按[指南](../univision_yolo/README.md)复现。
+
+- 11 项单元测试通过，覆盖数据分组、标注、路径和重复实验名。预训练 YOLOv8n 在 bus.jpg 检出行人。3 帧 MJPEG 输入生成 3 条 JSONL 和非空 MP4。
+- [冒烟脚本](../test/yolo/smoke.sh)用 4 张训练图、2 张验证图，96×96、batch 2、1 轮，生成 best.pt、last.pt 和单类 ONNX。PT 与 ONNX 预测各输出 2 条记录。
+- `univision:prod-cpu-amd64` 挂载导出模型和验证目录，C++ 回放 processed=2、dropped=0、skipped_images=0。合成数据只验证接口。本轮仅验证 CPU，后续 RTX 结果见下方自训模型逐框验证。
+
+## 模块独立性与组合回放（2026-12-22）
+
+[UV-069 至 UV-072](req/REQ-0017.md) 在 amd64 容器验证。平台共用 deploy 输出目录，使用独立构建目录，先完成 CPU 测试再构建 RTX。
+
+| 镜像 | 构建与验证 | 结果 |
+| --- | --- | --- |
+| univision:dev-cpu-amd64 | Release、OpenCV、ONNX、双路回放 | CPU CTest 20/20 |
+| univision:dev-cpu-amd64 映射 RTX 5060 | 增加 CUDA 12.9、架构 120、TensorRT | RTX CTest 21/21，含两种后端回放 |
+| univision:ros2-amd64 | Humble、ONNX Runtime 1.20.1，断网安装和回放 | CTest 3/3，同步测试通过，bus.jpg 输出 5 框、4 轨迹、3 事件和 1 张标注图 |
+
+- 跟踪和规则分别只链接对应算法库进行测试。独立规则覆盖外部轨迹、乱序、会话重置和非法快照。
+- 四项 ELF 直接依赖检查通过。将组合库当作跟踪库提交给检查脚本时，脚本检出对跟踪库的依赖并按预期失败。
+- Humble 初次复验未设置外部 ONNX SDK 的库路径，camera_node_test 无法加载 libonnxruntime.so.1。按[更新后的环境设置](../ros2/README.md)复测通过。
+
+## 输入边界复验（2026-12-22）
+
+- 模块拆分提交 24ff4ef0105a 在 amd64 的 univision:check-cpu-amd64 和 univision:check-rtx-amd64 均通过 [发布镜像检查](../test/release/verify.sh)，确认四个新库随镜像交付。关闭 OpenCV 和所有推理后端，仅构建 tracking 与 event 测试，两个库的单测和依赖检查共 4/4。Humble 节点启动、轨迹状态及事件确认复测通过。
+- UV-073 使用 univision:dev-cpu-amd64 模拟重复、迟到、半圈边界、多次回绕和启流重置。按[短测命令](wiki/camera-soak.md)用 /dev/video0 采集 1280×720 MJPEG 10 秒，共 283 帧，首末帧间 29.83 FPS，序号缺口 1，非法帧 0，重连 0。只记录统计，未在硬件上等待回绕。
+- UV-074 在 univision:dev-cpu-amd64 完成 CPU 20/20 和映射 RTX 5060 后的 21/21 CTest，包含错误布局、加载失败保留旧模型、矩形网格和真实权重回放。univision:dev-yolo-cpu-amd64 的 13 项 Python 测试通过。重新训练并导出单类 96×96 模型后，C++ CPU 回放处理两帧，无丢帧。
+
+Humble 在同一修复分支重建后，CTest 3/3、帧同步与 ONNX 节点回放通过。
+
+## UV-075 · 真实模型回归（2026-12-22）
+
+输入为 bus.jpg，模型输入 640×640。univision:dev-yolo-cpu-amd64 中 YOLOv8n、YOLOv8s 的 PT 和静态 FP32 ONNX 各有 5 个框匹配，按[指南](../univision_yolo/README.md)使用 1 像素和 0.001 置信度容差。univision:check-cpu-amd64（bc088eb404d1）分别检出 5 个目标，均处理 1 帧、丢弃 0 帧，快照非空。首次运行只读根文件系统时缺少可写日志目录，补充独立临时挂载后两种模型均通过。该结果仅覆盖固定样图和 CPU ONNX 后端。
+
+同一提交的 CPU 和 RTX 检查镜像也通过原有发布脚本，分别使用默认 YOLOv8n ONNX 和 TensorRT 引擎。
+
+## 独立模式事件与日志（2026-12-22）
+
+[UV-076 至 UV-078](req/REQ-0019.md) 在 Linux amd64 断网容器验证。使用 univision:dev-cpu-amd64，Release、OpenCV、ONNX、测试与回放开启。CPU 系统依赖和 UNIVISION_SOURCE_DEPS=ON 两种构建各 20/20。映射 RTX 5060 并开启 TensorRT、CUDA 后 21/21。univision:ros2-amd64 中 Humble CTest 3/3、帧同步及 ONNX 回放通过。
+
+- [双路回放](../test/pipeline/replay.py)将 event 日志设为 error，仍取得 6 条 JSON 记录。再次运行连续确认场景追加 3 条，原有记录不变。缺失父目录、错误字段和容量验证失败时程序非零退出。
+- [队列测试](../test/pipeline/event_output_test.cc)覆盖临时失败后按序提交、满载等待、消费者失败时唤醒、重试耗尽、残缺尾行与特殊字符。未模拟物理断电。
+- [日志测试](../test/common/log/log_test.cc)在轮转阻塞时注入普通消息与刷新请求，确认 4 条高等级消息均保留。单独压满高等级队列后，关闭仍可查询溢出计数。
+
+## UV-079 至 UV-081 · 采集诊断（2026-12-22）
+
+[设备和消费端统计定义](design/DES-0020.md)。Linux amd64，断网 Docker，univision:dev-cpu-amd64，CPU 20/20、映射 RTX 5060 后 21/21。使用 univision:ros2-amd64 验证 Humble CTest 3/3、帧同步与 ONNX 节点回放。
+
+- 模拟采集注入两次坏帧、一次过期序号、一次池耗尽，首次重新启流后仍无有效帧。后续会话交付首帧时才累计一次恢复。另验主动停启不误计。ROS 2 模拟相机在无新图像时仍可观测 recovering、streaming 和 error，验证队列淘汰、发布错误与水位。
+- [采集短测](wiki/camera-soak.md)映射 /dev/video0，1280×720 MJPEG，目标 30 FPS，10 秒内交付 282 帧，首末帧间 29.84 FPS。序号缺口 1，设备拒绝、池耗尽和重连均为 0。
+- 独立程序的第二次实机短测使用相同采集参数、CUDA 12.9、YOLOv8n TensorRT，未启用绘制、保存和推流。进程启动后 10 秒发 SIGINT，正常退出。交付与处理均为 268 帧，窗口 29.87 FPS，队列峰值 1，淘汰 0，设备拒绝和跟踪拒绝均为 0，序号缺口 1。队列等待 P95 为 0.131 ms，接收至本地处理完成 P50/P95/P99 为 10.334/13.841/13.969 ms，未包含传感器曝光和驱动接收前的时延。
+- 两次均未保存或外发画面。序号缺口不能单凭这些计数归因。尚未实测热插拔恢复、1080p、多相机并发和 24 小时稳定性。
+
+## UV-082 至 UV-084 · 预处理与检测组件（2026-12-22）
+
+Linux amd64，断网 univision:dev-cpu-amd64 容器，CMake Release。最小配置关闭 OpenCV 和推理 SDK，CTest 13/13。CPU OpenCV + ONNX Runtime 20/20，RTX 5060 映射 GPU 并启用 CUDA 12.9、TensorRT 和 ONNX Runtime 后 21/21。
+
+- [组件测试](../test/inference/components_test.cc)通过替换引擎、张量处理器和解码器验证不同输出布局。无效有效区和张量长度会在调用引擎前失败。既有回归核对默认网格、NMS 和加载失败后继续使用原模型。
+- [双路回放](../test/pipeline/replay.py)在 RTX 上分别用 ONNX 和 TensorRT 处理 bus.jpg，同一进程显式选择 CPU、CUDA 两种预处理，两路各检出 5 框、4 轨迹。CPU 构建显式选择 cuda 被拒绝。未验证 Jetson 或 RK。
+- univision:ros2-amd64 的 Humble CTest 3/3、帧同步和 ONNX 回放通过。[启动测试](../test/ros2/preprocess.sh)读回两种部署中的 preprocess=cpu。首次测试重复转发 SIGINT，改用 timeout --foreground 后独立节点和组件容器均正常退出。未提供标定文件，出现默认标定缺失提示，未验证相机内参。
+
+## 多张量推理
+
+Linux amd64 Docker 内最小构建 14/14、CPU 22/22、RTX 25/25。ONNX Runtime 与 TensorRT 均通过双输入双输出数值检查和 YOLO 回放，TensorRT 测试先转换同一份 ONNX。ROS 2 Humble 3/3，同步与回放脚本通过。详见[复现方法](design/DES-0022.md)。
+
+## CUDA 通用图像处理
+
+Linux amd64 Docker 使用 univision:dev-cpu-amd64，CPU 22/22、RTX 25/25。RTX 挂载 CUDA SDK 和 GPU，架构 120。确认 CudaProcessor 四项用例全部执行，覆盖带偏移的 BGR 原始跨度、ROI、颜色、元数据、缩放、奇数填充和错误输入。ONNX Runtime 与 TensorRT 回放通过。未测设备常驻路径或加速比。见[验证方法](design/DES-0023.md)。
+
+## 四路 1080p 离线回放
+
+[复现命令及口径](design/DES-0024.md)。Linux amd64，断网 univision:dev-cpu-amd64，i7-13700HX，RTX 5060 Laptop GPU。两次均使用 YOLOv8n，每路 120 帧重复 MJPEG，开启跟踪和事件文件，不绘图、不推流。各路序号连续、处理 120 帧、丢弃 0 帧，每帧 5 个检测和 4 条轨迹，每路 3 个行人出现事件。
+
+| 平台 | 进程耗时（秒） | 整进程 FPS | RSS 采样次数 | RSS 采样峰值（KiB） |
+| --- | ---: | ---: | ---: | ---: |
+| CPU ONNX Runtime | 29.092 | 16.50 | 290 | 504348 |
+| RTX CUDA + TensorRT | 4.224 | 113.64 | 42 | 620600 |
+
+| 平台和通道 | 窗口 FPS | 检测 P50 / P95 / P99（μs） | 解码后处理 P50 / P95 / P99（μs） |
+| --- | ---: | --- | --- |
+| CPU 0 | 4.30 | 207535 / 351871 / 459771 | 207570 / 352019 / 459810 |
+| CPU 1 | 4.22 | 232684 / 481238 / 557558 | 232772 / 481271 / 557599 |
+| CPU 2 | 4.66 | 181567 / 287473 / 555085 | 181605 / 287525 / 555137 |
+| CPU 3 | 4.85 | 187466 / 264555 / 311678 | 187502 / 267669 / 311997 |
+| RTX 0 | 33.30 | 18027 / 21981 / 22794 | 18046 / 22000 / 22811 |
+| RTX 1 | 33.47 | 17691 / 21600 / 22849 | 17710 / 21678 / 22867 |
+| RTX 2 | 33.30 | 17909 / 22505 / 24299 | 17926 / 22526 / 24326 |
+| RTX 3 | 33.28 | 17119 / 22659 / 24486 | 17146 / 22685 / 24520 |
+
+启用四路测试后 CPU CTest 23/23、RTX 27/27。两端原单路脚本各回放 8 帧通过。另用合成日志验证检查器拒绝缺帧、串行回放、重复事件和重复帧号。文件按需读取，未验证物理相机带宽、定频输入丢帧率或长期内存趋势。
+
+## RTSP 传输协议与重连
+
+[复现步骤](design/DES-0025.md)。Linux amd64，univision:dev-cpu-amd64，RTX 5060 Laptop GPU，内部 Docker 网络，MediaMTX 1.21.3。开始时复现了 CMake 推流测试缺失 VideoCapture 链接依赖。补齐 opencv_videoio 后 CPU 和 RTX 均可编译，配置单测通过。无媒体服务的 CPU CTest 显式跳过重连用例。
+
+在服务端限定 UDP 的条件下，三个编码器的两个分辨率均通过真实停服与重启。每个数值为接收端两个完整 GOP 的 PTS 帧率，依次为重启前和重启后，单位 FPS。
+
+| 编码器 | 1280×720，GOP 10 | 1920×1080，GOP 15 |
+| --- | ---: | ---: |
+| x264enc | 14.9683 / 14.9744 | 14.9748 / 14.9694 |
+| h264_nvenc | 14.9909 / 14.9699 | 14.9755 / 14.9569 |
+| hevc_nvenc | 14.9718 / 14.9783 | 14.9701 / 14.9767 |
+
+另以 x264enc 在无 GPU 映射的客户端验证 UDP 双路发布。首次使用自动预处理时，带 CUDA 的构建在首帧失败。测试显式使用 CPU 后，原图和带框订阅均在服务恢复后重新解码，停服 3 秒间处理序号从 175 增至 257，退出时处理 443 帧、应用丢弃 0 帧。未测网络损伤、实际码率或板端编码。
+
+TCP 默认路径在 x264enc 上通过两组重连验证，720p 为 14.9688 / 14.9688 FPS，1080p 为 14.9732 / 14.9759 FPS。1080p 停服时记录到 GLib-GIO-CRITICAL，涉及 g_socket_get_timeout、g_socket_set_timeout 和 g_output_stream_writev。与先前 H.264 NVENC 的断线现象相似，本次也出现在软件编码路径。进程未退出且重连后序号和时间戳通过。尚未定位根因，不能认定该异常已修复。
+
+## RTSP 会话生命周期修复复验
+
+[原因与复现方法](design/DES-0026.md)。Linux amd64，univision:dev-cpu-amd64，MediaMTX 1.21.3，RTX 5060 Laptop GPU，内部网络。修复前六组 TCP 测试的重连断言都通过，但采集到 16 条 GLib-GIO-CRITICAL，调用栈包含 RTP 发送和 gst_rtsp_connection_send_messages_usec。
+
+修复后开启 G_DEBUG=fatal-criticals，TCP 的 x264enc、h264_nvenc、hevc_nvenc 分别以 720p 和 1080p 重启，六组通过。UDP 的 x264enc 两种尺寸也通过。八组均未再出现 GLib 严重错误，重启前后测得 14.9271 至 14.9832 FPS。HEVC 接收端接入时仍有缺少参考帧的提示，修复前也存在，随后能解码出递增帧序号。此轮未测试丢包网络或长期重连。
+
+CPU CTest 23 项通过，RTX 27 项通过，均含新增的消息分类单测。两者各跳过一项依赖外部服务的测试，上述八组由独立编排脚本执行。
+
+## YOLOv8n 原图检测框对照
+
+[复现步骤](design/DES-0027.md)。Linux amd64 断网容器，univision:dev-yolo-cpu-amd64 生成 PT 参考，univision:dev-cpu-amd64 运行 C++。RTX 5060 Laptop GPU，TensorRT FP32，输入为静态 640×640。两张图共 8 个参考框，分别为 5 个和 3 个。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| bus.jpg | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
+| zidane.jpg | `16d73869e3267a7d4ed00de8e860833bd1657c1b252e94c0c348277adc7b6edb` |
+| yolov8n.pt | `f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36` |
+| yolov8n.onnx | `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` |
+| yolov8n.engine（本机） | `4a2f6839ece0431c91fc9464f3c22f9cbb178ea4dfc3608b4f7a61de3ae626a8` |
+| yolov8n.jsonl | `605afffae2f0721e148b29101a5ca438716d7ea605c59962445a1686ecd74417` |
+
+修复前使用 CUDA 预处理时，两个后端都能检测到公交车图片中的 5 个框，但无法在原有容差内完整匹配 PT 结果。改用分步定点舍入后，每个后端分别使用 CPU 和 CUDA 预处理均通过，按测试输出精度记录的最大绝对误差如下。
+
+| 推理后端 | 样本 | 坐标（像素） | 置信度 |
+| --- | --- | ---: | ---: |
+| ONNX Runtime | bus.jpg | 0.000122070 | 5.66244e-7 |
+| ONNX Runtime | zidane.jpg | 0.000106812 | 9.83477e-7 |
+| TensorRT | bus.jpg | 0.000213623 | 6.85453e-7 |
+| TensorRT | zidane.jpg | 0.000122070 | 7.74860e-7 |
+
+最小构建 14 项、CPU 24 项、RTX 31 项通过。CPU、RTX 各跳过一项依赖外部 MediaMTX 的测试。覆盖 5 个匹配器单测、CUDA 两种通道布局、带偏移行跨度和缓冲区复用。参考框来自模型输出，不能用于评估业务集准确率。
+
+## 自训模型逐框验证
+
+[复现方法](../univision_yolo/README.md)和[测试设计](design/DES-0028.md)。Linux amd64 断网容器，设备为 i7-13700HX 和 RTX 5060 Laptop GPU。训练镜像 univision:dev-yolo-cpu-amd64（75a1a073b584）及 univision:dev-yolo-rtx-amd64（66897ad16359），Ultralytics 8.3.228，RTX 使用 PyTorch 2.8.0+cu128。C++ 工具在 univision:dev-cpu-amd64 中运行。
+
+两个实验各完成 1 轮，损失为有限值。RTX 日志报告 CUDA:0 和 GPU 显存使用量，args.yaml 记录设备 0。两端均生成 best.pt、last.pt、单类静态 ONNX 和 classes.txt。PT 与 Python ONNX 每张图匹配 1 个框。下表为 C++ 对同一实验 PT 结果的两图最大绝对误差。
+
+| 训练设备与实验 | C++ 后端 | 坐标（像素） | 置信度 |
+| --- | --- | ---: | ---: |
+| CPU smoke-1797934930-1 | ONNX Runtime | 0.0000152588 | 5.86733e-8 |
+| CPU smoke-1797934930-1 | TensorRT | 0.0000305176 | 2.42144e-8 |
+| RTX smoke-1797935180-1 | ONNX Runtime | 0.023201 | 7.79517e-7 |
+| RTX smoke-1797935180-1 | TensorRT | 0.0232086 | 7.51577e-7 |
+
+CPU 训练后的 TensorRT 检查由 RTX 开发容器额外执行。RTX 训练的 ONNX 和本机引擎还分别挂载到 b8e4b80e 的 CPU 与 RTX 运行镜像，两端各处理 2 图，跳过和丢弃均为 0，写出快照。每图检测 1 个低分框，未形成活跃轨迹。合成样本的 0.005 阈值只用于验证非空框传递，不据此判断业务精度。
+
+Python 单测 13 项通过，预训练单图对照仍匹配 5 框。无 GPU 时请求 RTX 和使用旧实验的空预测均被拒绝。C++ CPU 24 项、RTX 31 项通过，各跳过 1 项需要外部媒体服务的测试。
+
+## 区域计数与告警
+
+Linux amd64 Docker，univision:dev-cpu-amd64 和 univision:ros2-amd64。最小构建 14 项、CPU 24 项、RTX 31 项通过，CPU 和 RTX 各跳过一项需要外部服务的 RTSP 重启测试。新增 5 个 RegionCount 用例。ONNX Runtime 与 TensorRT 回放 bus.jpg，左右区域阈值均为 2，仅左区产生一条规则 101 事件，轨迹号 0。Humble CTest 3/3、同步和四节点回放通过，3 条个人事件与 1 条区域事件共享原帧键，区域事件不携带轨迹和类别列表。详见[区域计数设计](design/DES-0029.md)。
+
+## A5 · TCP 视频码率复验
+
+Linux amd64，univision:dev-cpu-amd64，RTX 5060，隔离网络内的 MediaMTX。按[复验方法](design/DES-0030.md)执行，六组均通过重启与解码检查。每次采两个完整 GOP，720p 为 20 个帧间隔，1080p 为 30 个，帧率范围 14.95–14.98 FPS。以下单位为 kbit/s。
+
+| 编码器 | 分辨率 | 配置 | 重启前 | 重启后 |
+| --- | --- | ---: | ---: | ---: |
+| x264enc | 720p | 1800 | 820.7 | 823.3 |
+| x264enc | 1080p | 2500 | 608.1 | 571.9 |
+| h264_nvenc | 720p | 1800 | 1796.6 | 1797.3 |
+| h264_nvenc | 1080p | 2500 | 2494.5 | 2495.2 |
+| hevc_nvenc | 720p | 1800 | 734.5 | 744.0 |
+| hevc_nvenc | 1080p | 2500 | 569.9 | 570.0 |
+
+在固定纹理平移的合成画面中，x264 和 HEVC 的短时均值低于目标。结果仅包含解复用后的视频负载，不推算实际链路带宽或长期表现。
+
+## 分项验收工具短测
+
+[按项索引](acceptance/README.md)区分本期交付与后续现场指标。Linux amd64，断网 Docker 容器。
+
+- univision:dev-cpu-amd64 内检查四个 Bash 入口语法，独立编译 camera_soak 和场景探针。以 bus.jpg 在容器临时目录生成两帧 MP4，ONNX Runtime 回放成功。初次使用自动预处理会在无 GPU 映射的 CUDA 构建中失败，改为显式选择 CPU 后复验通过。
+- 独立构造两帧、一个目标、两次事件的评分输入，身份一致时通过，第二帧更换轨迹 ID 时按预期失败。该输入仅验证评分逻辑。
+- univision:ros2-amd64 内使用 Humble 合成单像素图像，接收端生成带时间戳、延迟和字节数的 CSV。无发布者时返回非零退出码并报告 received=0。
+
+本次没有运行多路、长稳、压力、跨机、真实现场或板端任务。平台与容器资源脚本仅检查语法，未验证完整现场编排。
+
+## A10 · 启动入口复验
+
+Linux amd64 断网容器。univision:dev-cpu-amd64 中独立构建命令行程序，版本和配置 CTest 3/3。univision:ros2-amd64 使用 Humble、ONNX Runtime 1.20.1，三个包构建完成，CTest 3/3，sync.py 和 replay.py 通过。bringup.py 的入口检查和无轨迹绘制两项通过。launch_replay.py 使用 vtest.avi 分别在 process 和 component 运行，关闭跟踪、进程内通信和推流。两个命名空间均收到带框图像，未发现跟踪、事件或推流节点。未提供相机标定文件，未验证内参。

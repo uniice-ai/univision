@@ -28,7 +28,7 @@ docker run --rm --gpus all --name univision_test_rtx_amd64 \
     deploy/univision/test/vision_benchmark dataset/images/bus.jpg model/yolov8n.engine tensorrt 10 100'
 ```
 
-默认用 CPU 预处理。上例为 RTX 5060 显式启用 CUDA 内核，其他设备需按计算能力修改架构值。内核融合缩放、填充和归一化，回传主机张量后才释放输入。启用 NVENC 时为 Docker 添加 `-e NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`。不同配置写入相同的 deploy 目录，切换构建树后须清理并重建该树的目标，避免混用库。需要并行对照时用独立工作区。
+CPU 镜像默认用 CPU，启用 CUDA 时默认用 CUDA。可通过[通道配置](image.md)固定实现。上例为 RTX 5060 显式启用 CUDA 内核，其他设备需按计算能力修改架构值。内核融合缩放、填充和归一化，回传主机张量后才释放输入。启用 NVENC 时为 Docker 添加 `-e NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`。不同配置写入相同的 deploy 目录，切换构建树后须清理并重建该树的目标，避免混用库。需要并行对照时用独立工作区。
 
 ## 生产镜像
 
@@ -45,18 +45,22 @@ docker run --rm --network none --name univision_test_cpu_amd64 \
   univision:prod-cpu-amd64 config/replay.yaml
 ```
 
+RTX 发布镜像同时编入 CPU 与 CUDA 张量预处理。默认构建包含 75、86、89、120 的设备代码和 75 的 PTX，可用 `--build-arg RTX_CUDA_ARCHITECTURES=120` 仅面向 RTX 5060 所用架构构建。其他架构仍需自行复验。
+
 容器 UID 为 10001。上述快照写在临时文件系统中，退出即删除。RTX 测试需要增加 `--gpus all`，改用 RTX 镜像并将 build/rtx.yaml 只读挂到 /deploy/univision/config/replay.yaml。默认 CMD 仅验证日志配置。实际服务需显式传入通道配置，并挂载只读模型和对应设备。回退时同时恢复原镜像、模型与配置。
 
 ## RTSP
 
 Compose 的 stream 配置组提供独立的 MediaMTX，宿主仅监听回环地址 8554。同网络的发布端在通道中设置 `rtsp: rtsp://media:8554/front`。默认 x264 软件编码。客户端使用 TCP。运行 `bash test/pipeline/rtsp_restart.sh` 将在内部网络创建临时容器并实际重启测试服务。需要先构建带 OpenCV 的开发产物。
 
+验证 UDP 时可执行 `UNIVISION_TEST_TRANSPORT=udp bash test/pipeline/rtsp_restart.sh`。测试会同时限制 MediaMTX、发布端和接收端的传输方式。详见[编码器、分辨率和双路重连验证](../design/DES-0025.md)。
+
 ## ARM64 适配预览
 
 以下为静态接入说明。板端镜像、BSP 版本、设备节点和驱动能力尚未实测。请在匹配板端系统的 ARM64 开发容器内构建。两个示例都采用单平面 640×480 YUYV，每秒 30 帧，默认关闭推流。
 
 - [Jetson Orin 配置](../../config/jetson.yaml)使用 TensorRT。启用 OpenCV 和 TensorRT，在目标 JetPack 环境生成引擎，避免复用 RTX 引擎。启用硬件推流前核对具体型号是否有编码单元以及 nvvidconv、nvv4l2h264enc 插件，缺少编码单元时可选 x264enc。
-- [RK3588 配置](../../config/rk3588.yaml)使用 RKNN Runtime 2.3.2 与 librga 1.10.0。先在装有同版 RKNN Toolkit2 的转换容器中执行 `python3 scripts/convert_rknn.py`。脚本读取已下载的 ONNX 权重，生成未做 INT8 校准的模型，拒绝覆盖已有文件。输入为已归一化 RGB FP32，形状为 [1,3,640,640]，单输出为 [1,84,8400]。不支持原始 DFL 多头输出和内置 NMS。板端容器须提供匹配的 NPU 和 RGA 驱动接口。以下命令假定头文件和动态库在系统搜索路径内。
+- [RK3588 配置](../../config/rk3588.yaml)使用 RKNN Runtime 2.3.2 与 librga 1.10.0。先在装有同版 RKNN Toolkit2 的转换容器中执行 `python3 univision_yolo/convert_rknn.py`。脚本读取已下载的 ONNX 权重，生成未做 INT8 校准的模型，拒绝覆盖已有文件。输入为已归一化 RGB FP32，形状为 [1,3,640,640]，单输出为 [1,84,8400]。不支持原始 DFL 多头输出和内置 NMS。板端容器须提供匹配的 NPU 和 RGA 驱动接口。以下命令假定头文件和动态库在系统搜索路径内。
 
 ```bash
 cmake -S . -B build/rk3588 -G Ninja -DUNIVISION_WITH_OPENCV=ON \

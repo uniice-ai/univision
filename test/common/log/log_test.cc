@@ -7,9 +7,11 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <thread>
 #include <vector>
@@ -42,6 +44,23 @@ class Logging : public testing::Test {
                     std::istreambuf_iterator<char>());
     }
     return result;
+  }
+
+  // 持目录锁阻止轮转，生产者应在不等待磁盘的情况下完成提交。
+  // 超时也先解锁再回收生产者，防止失败用例卡住后续 Shutdown。
+  template <typename Produce>
+  void WithBlockedRotation(Produce produce) {
+    const int fd = ::open(config.directory.c_str(), O_RDONLY | O_DIRECTORY);
+    ASSERT_GE(fd, 0);
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+      ::close(fd);
+      FAIL() << "failed to lock log directory";
+    }
+    auto writer = std::async(std::launch::async, produce);
+    const auto status = writer.wait_for(std::chrono::seconds(5));
+    ::close(fd);
+    EXPECT_EQ(status, std::future_status::ready);
+    writer.get();
   }
 
   fs::path root;
@@ -143,15 +162,56 @@ TEST_F(Logging, CountsOverrunsWhileRotationIsBlocked) {
   config.queue_size = 1;
   config.max_size_mb = 1;
   ASSERT_TRUE(Logger::Init(config));
-  const int fd = ::open(config.directory.c_str(), O_RDONLY | O_DIRECTORY);
-  ASSERT_GE(fd, 0);
-  ASSERT_EQ(::flock(fd, LOCK_EX), 0);
-  // 工作线程最晚在第二条大消息轮转时等待，生产者仍可提交。
-  const std::string payload(1024 * 1024, 'x');
-  for (int i = 0; i < 8; ++i) LOG_INFO("{}", payload);
-  ::close(fd);
+  WithBlockedRotation([] {
+    const std::string payload(LogConfig::kMiB, 'x');
+    for (int i = 0; i < 8; ++i) LOG_INFO("{}", payload);
+  });
   Logger::Shutdown();
   EXPECT_GT(Logger::GetStats().overruns, 0u);
+}
+
+TEST_F(Logging, OrdinaryTrafficAndFlushCannotEvictErrors) {
+  config.queue_size = 4;
+  config.max_size_mb = 1;
+  ASSERT_TRUE(Logger::Init(config));
+  WithBlockedRotation([] {
+    // 单线程最多写完第一条，第二条必须等待轮转。余下错误需要独立队列。
+    const std::string payload(LogConfig::kMiB, 'x');
+    LOG_ERROR("protected-1 {}", payload);
+    LOG_CRITICAL("protected-2 {}", payload);
+    LOG_ERROR("protected-3");
+    LOG_CRITICAL("protected-4");
+    for (int i = 0; i < 16; ++i) {
+      LOG_INFO("traffic {}", i);
+      LOG_WARN("degraded {}", i);
+      Logger::Flush();
+    }
+  });
+  Logger::Shutdown();
+  const auto text = Contents();
+  for (int i = 1; i <= 4; ++i) {
+    const auto marker = "protected-" + std::to_string(i);
+    EXPECT_NE(text.find(marker), std::string::npos) << marker;
+  }
+  EXPECT_EQ(Logger::GetStats().write_errors, 0u);
+}
+
+TEST_F(Logging, ErrorQueueOverrunsSurviveShutdownAndResetOnRestart) {
+  config.queue_size = 1;
+  config.max_size_mb = 1;
+  ASSERT_TRUE(Logger::Init(config));
+  WithBlockedRotation([] {
+    const std::string payload(LogConfig::kMiB, 'x');
+    for (int i = 0; i < 8; ++i) LOG_ERROR("overload {} {}", i, payload);
+    LOG_CRITICAL("last-critical");
+  });
+  const auto before = Logger::GetStats();
+  EXPECT_GT(before.overruns, 0u);
+  Logger::Shutdown();
+  EXPECT_EQ(Logger::GetStats().overruns, before.overruns);
+  EXPECT_NE(Contents().find("last-critical"), std::string::npos);
+  ASSERT_TRUE(Logger::Init(config));
+  EXPECT_EQ(Logger::GetStats().overruns, 0u);
 }
 
 TEST_F(Logging, ConcurrentShutdownAndRestart) {

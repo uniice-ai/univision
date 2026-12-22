@@ -59,11 +59,22 @@ class LogImpl {
           config.color ? spdlog::color_mode::automatic : spdlog::color_mode::never));
     }
     if (config.asynchronous) {
-      pool = std::make_shared<spdlog::details::thread_pool>(
-          config.queue_size, config.worker_threads);
-      backend = std::make_shared<spdlog::async_logger>(
-          config.name, sinks.begin(), sinks.end(), pool,
-          spdlog::async_overflow_policy::overrun_oldest);
+      // 1. 两池均满时只覆盖本池最旧消息，避免普通日志挤掉错误或阻塞业务。
+      // 共用线程安全的出口，文件数和字节预算不变。跨池不保证落盘顺序。
+      constexpr std::size_t kMaxErrorQueue = 256;
+      auto make_async = [&](std::size_t size, std::size_t workers, auto& target) {
+        target = std::make_shared<spdlog::details::thread_pool>(size, workers);
+        return std::make_shared<spdlog::async_logger>(
+            config.name, sinks.begin(), sinks.end(), target,
+            spdlog::async_overflow_policy::overrun_oldest);
+      };
+      backend = make_async(config.queue_size, config.worker_threads, pool);
+      error_backend = make_async(std::min(config.queue_size, kMaxErrorQueue),
+                                 1, error_pool);
+      // 2. 错误线程写完即刷新，不向保护队列插入可能覆盖错误的刷新指令。
+      error_backend->set_level(spdlog::level::err);
+      error_backend->flush_on(spdlog::level::err);
+      error_backend->set_error_handler([this](const std::string&) { ++write_errors; });
     } else {
       backend = std::make_shared<spdlog::logger>(config.name, sinks.begin(), sinks.end());
     }
@@ -76,12 +87,14 @@ class LogImpl {
 
   ~LogImpl() { Stop(); }
 
-  // 先等待队列排空，再直接刷新各出口。关闭时不向满队列插入刷新消息。
+  // 前台已摘除实例，不再有生产者。保留两个日志器直到后台线程全部退出。
   void Stop() noexcept {
     if (!backend) return;
     timer.reset();
-    if (pool) stats.overruns = pool->overrun_counter();
+    stats.overruns = Overruns();
+    error_pool.reset();
     pool.reset();
+    error_backend.reset();
     for (const auto& [module, repeat] : repeats) {
       if (!repeat.count) continue;
       try {
@@ -102,7 +115,7 @@ class LogImpl {
     auto result = stats;
     result.write_errors = write_errors.load();
     result.errors = errors.load() + result.write_errors;
-    if (pool) result.overruns = pool->overrun_counter();
+    result.overruns = Overruns();
     return result;
   }
 
@@ -121,7 +134,9 @@ class LogImpl {
       if (last.count) backend->warn("[{}] suppressed={}", module, last.count);
       last = {now, severity, text, 0};
     }
-    backend->log(static_cast<Level>(severity), "[{}] {}", module, text);
+    const auto& target = severity >= LogLevel::kError && error_backend
+                             ? error_backend : backend;
+    target->log(static_cast<Level>(severity), "[{}] {}", module, text);
     if (severity >= LogLevel::kError && !stats.stderr_only &&
         now >= next_emergency) {
       next_emergency = now + std::chrono::seconds(1);
@@ -138,6 +153,11 @@ class LogImpl {
   std::shared_ptr<spdlog::logger> backend;
 
  private:
+  std::uint64_t Overruns() const {
+    if (!pool) return stats.overruns;
+    return pool->overrun_counter() + error_pool->overrun_counter();
+  }
+
   bool Open(const std::string& path, std::vector<spdlog::sink_ptr>& sinks) {
     if (path.empty()) return false;
     try {
@@ -164,6 +184,8 @@ class LogImpl {
   std::map<std::string, Repeat> repeats;
   Clock::time_point next_emergency{};
   std::shared_ptr<spdlog::details::thread_pool> pool;
+  std::shared_ptr<spdlog::details::thread_pool> error_pool;
+  std::shared_ptr<spdlog::logger> error_backend;
   std::unique_ptr<spdlog::details::periodic_worker> timer;
 };
 

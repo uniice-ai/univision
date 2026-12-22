@@ -1,4 +1,4 @@
-#include "univision/analytics/analytics.h"
+#include "univision/analytics/event/rules.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +12,8 @@
 #include <utility>
 
 #include <yaml-cpp/yaml.h>
+
+#include "univision/analytics/tracking/validation.h"
 
 namespace uniice::vision::analytics {
 namespace {
@@ -81,6 +83,13 @@ bool Inside(const std::vector<Point>& polygon, Point p) {
   return inside;
 }
 
+// 单目标空间规则与区域计数必须使用同一个原图观测点。
+Point Position(const Track& track) {
+  if (!track.trajectory.empty()) return track.trajectory.back();
+  const auto& box = track.box;
+  return {box.x + box.width / 2, box.y + box.height / 2};
+}
+
 struct Memory {
   std::optional<uint64_t> entered;
   std::optional<Point> previous;
@@ -94,6 +103,7 @@ struct Condition {
   std::vector<Point> points;
   std::string direction;
   uint64_t threshold = 0;
+  bool count_met = false;  // 仅 object_count 使用，每帧在遍历目标前刷新。
 
   bool Crossed(Point p, Memory& mem) const {
     const Point a = points[0], b = points[1];
@@ -121,8 +131,8 @@ struct Condition {
            (direction == "both" || (direction == "positive") == (side > 0));
   }
 
-  bool Evaluate(const Track* track, size_t count, uint64_t now, Memory& mem) const {
-    if (type == "object_count") return count >= threshold;
+  bool Evaluate(const Track* track, uint64_t now, Memory& mem) const {
+    if (type == "object_count") return count_met;
     if (type == "object_lost") return track->state == State::kLost;
     if (type == "object_disappear") return track->state == State::kRemoved;
     if (track->state != State::kActive) {
@@ -130,7 +140,7 @@ struct Condition {
       return false;
     }
     if (type == "object_appear") return true;
-    const Point p = track->trajectory.back();
+    const Point p = Position(*track);
     if (type == "line_crossing") return Crossed(p, mem);
     if (!Inside(points, p)) {
       if (mem.entered) mem.exited = true;
@@ -186,7 +196,7 @@ struct Rule {
     }
   }
 
-  void Check(const core::FrameKey& key, const Track* track, size_t count,
+  void Check(const core::FrameKey& key, const Track* track,
              std::vector<Event>& events) {
     const uint64_t target = track ? track->id : 0;
     auto& gate = gates[target];
@@ -201,7 +211,7 @@ struct Rule {
     bool hit = all;
     bool sustained = all;
     for (size_t i = 0; i < conditions.size(); ++i) {
-      bool value = conditions[i].Evaluate(track, count, key.timestamp_ns, gate.memory[i]);
+      bool value = conditions[i].Evaluate(track, key.timestamp_ns, gate.memory[i]);
       hit = all ? hit && value : hit || value;
       if (conditions[i].type == "line_crossing") value = false;
       sustained = all ? sustained && value : sustained || value;
@@ -221,18 +231,31 @@ struct Rule {
                       track ? track->box.score : 0.f, {}});
   }
 
+  bool MeetsCount(const Condition& condition, const std::vector<Track>& tracks) const {
+    uint64_t count = 0;
+    for (const auto& track : tracks) {
+      if (track.state != State::kActive || !Selected(track)) continue;
+      if (!condition.points.empty() && !Inside(condition.points, Position(track))) continue;
+      if (++count >= condition.threshold) return true;
+    }
+    return false;
+  }
+
   void Apply(const core::FrameKey& key, Result& result) {
     if (source && *source != key.camera_id) return;
-    const auto count = std::count_if(result.tracks.begin(), result.tracks.end(),
-                                    [&](const Track& t) {
-      return t.state == State::kActive && Selected(t);
-    });
+    // 1. 每个计数条件每帧只计算一次，组合规则逐目标判断时复用结果。
+    for (auto& condition : conditions) {
+      if (condition.type == "object_count") {
+        condition.count_met = MeetsCount(condition, result.tracks);
+      }
+    }
+    // 2. 纯计数共享一个触发状态，含目标条件时仍按轨迹独立确认。
     if (!per_track) {
-      Check(key, nullptr, count, result.events);
+      Check(key, nullptr, result.events);
       return;
     }
     for (const auto& t : result.tracks) {
-      Check(key, &t, count, result.events);
+      Check(key, &t, result.events);
       if (t.state == State::kRemoved) gates.erase(t.id);
     }
   }
@@ -260,7 +283,11 @@ void AddCondition(const YAML::Node& root, const YAML::Node& item, Rule& rule) {
     return;
   }
   if (c.type == "object_count") {
-    CheckKeys(item, {"type", "minimum"});
+    CheckKeys(item, {"type", "minimum", "region"});
+    if (const auto region = item["region"]) {
+      Require(region.IsScalar() && !region.Scalar().empty(), "invalid count region");
+      c.points = Points(root["regions"][region.Scalar()], false);
+    }
     c.threshold = item["minimum"].as<uint32_t>();
     Require(c.threshold > 0, "invalid count");
   } else if (c.type == "region_enter" || c.type == "region_exit" ||
@@ -348,17 +375,15 @@ std::vector<Rule> Parse(const YAML::Node& root) {
 
 }  // namespace
 
-struct Engine::Impl {
-  std::unique_ptr<ITracker> tracker;
+struct EventRules::Impl {
   Regions regions;
   std::map<int, std::string> labels;
   std::vector<Rule> rules;
   std::optional<core::FrameKey> previous;
 };
 
-Engine::Engine(const std::string& yaml, uint32_t max_missing)
+EventRules::EventRules(const std::string& yaml)
     : impl_(std::make_unique<Impl>()) {
-  impl_->tracker = MakeByteTracker(max_missing);
   try {
     const auto root = YAML::Load(yaml);
     impl_->rules = Parse(root);
@@ -391,29 +416,52 @@ Engine::Engine(const std::string& yaml, uint32_t max_missing)
   }
 }
 
-Engine::~Engine() = default;
+EventRules::~EventRules() = default;
 
-const Regions& Engine::regions() const { return impl_->regions; }
+const Regions& EventRules::regions() const { return impl_->regions; }
 
-void Engine::Reset() {
-  impl_->tracker->Reset();
+void EventRules::Reset() {
   impl_->previous.reset();
   for (auto& rule : impl_->rules) rule.gates.clear();
 }
 
-Result Engine::Update(const core::FrameKey& key,
-                      const std::vector<core::Detection>& boxes) {
-  Result result = impl_->tracker->Update(key, boxes);
-  if (!result.accepted) return result;
+Result EventRules::Update(const core::FrameKey& key,
+                          std::vector<Track> tracks) {
+  // 1. 整帧预检。即使来自更新的会话，非法输入也不能清空旧会话。
   const auto& previous = impl_->previous;
+  if (previous && !internal::Advances(*previous, key)) return {};
+  std::set<uint64_t> ids;
+  for (const auto& track : tracks) {
+    if (track.id == 0 || !ids.insert(track.id).second ||
+        !internal::ValidBox(track.box)) return {};
+    if (track.state != State::kActive && track.state != State::kLost &&
+        track.state != State::kRemoved) return {};
+    if (!track.trajectory.empty()) {
+      const Point point = track.trajectory.back();
+      if (!std::isfinite(point.x) || !std::isfinite(point.y)) return {};
+    }
+  }
+
+  // 2. 输入是完整快照。缺席目标的历史不能跨帧继承，也不推断为消失。
+  Result result{true, std::move(tracks), {}};
   for (auto& rule : impl_->rules) {
     if (previous && previous->session_id != key.session_id) {
       rule.gates.clear();
     } else if (previous && key.sequence - previous->sequence > 1) {
       rule.OnGap(previous->timestamp_ns);
     }
+    if (rule.per_track) {
+      for (auto it = rule.gates.begin(); it != rule.gates.end();) {
+        if (ids.count(it->first)) {
+          ++it;
+        } else {
+          it = rule.gates.erase(it);
+        }
+      }
+    }
     rule.Apply(key, result);
   }
+  // 3. 规则均处理完毕后提交帧号，补全事件类别名。
   for (auto& event : result.events) {
     if (!event.track_id) continue;
     const auto label = impl_->labels.find(event.class_id);

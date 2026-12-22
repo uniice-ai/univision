@@ -2,6 +2,58 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v1.0.0] - 2026-12-22
+
+Add:
+1. 增加 V4L2 设备只读枚举，按像素格式报告分辨率和帧率。
+2. 新增 YOLO 检测数据校验、微调、图片与视频推理和静态 ONNX 导出，实验产物保存在 `model/my_train/`。
+3. 将跟踪、事件、绘制和推流拆为独立动态库，支持直接对外部轨迹执行事件规则。
+4. 增加 YOLOv8s 权重准备和两种预训练模型的 PT、ONNX、C++ 回放核对脚本。
+5. 支持独立模式按配置追加 JSONL 事件文件，提供有界队列、失败重试和退出排空。
+6. 增加设备采集统计、断流恢复耗时、跟踪缺号和队列峰值，ROS 2 实时相机节点按秒发布诊断。
+7. 检测器支持注入预处理器、推理引擎和解码器。独立通道与 ROS 2 可分别选择预处理，RTX 发布镜像增加 CUDA 张量转换。
+8. ONNX Runtime 和 TensorRT 支持按名称绑定多个静态 FP32 输入和输出，保留单张量接口。
+9. CUDA 图像处理器支持裁剪、缩放、等比填充和颜色转换，BGR 输入可同步只读借用。
+10. 增加四路 1080p 离线回放测试，逐路核对帧序号、检测、跟踪和事件，并采样进程内存。
+11. RTSP 重启测试可指定 UDP，服务端、发布端和两个接收探针统一使用所选传输协议。
+12. 增加 YOLOv8n 逐框对照测试，覆盖 CPU、CUDA 预处理与 ONNX Runtime、TensorRT 的四种组合。
+13. 增加 CPU 和 RTX 训练到 C++ 检测的自动化验证，逐图对照 PT、ONNX 和本机生成的 TensorRT 引擎。
+14. object_count 支持按指定区域统计活跃目标，保留全图计数和多条件组合。
+15. RTSP 重启测试分别报告服务重启前后的编码视频字节数和平均码率。
+16. 增加相机、板端、实景真值、跨机延迟和容器资源验收脚本。
+17. 独立程序支持 univision_app --config，Humble 新增分模块启动入口及无需跟踪的检测框绘制。
+
+Fix:
+1. 修复 V4L2 帧号回绕后跟踪器持续拒帧的问题，过滤重复和迟到的驱动缓冲。
+2. 校验 YOLOv8 三层网格候选数，拒绝将常见内置 NMS 输出当作原始检测头。
+3. 分离普通与高等级异步日志队列，避免普通消息挤掉错误日志。修复流水线、事件和推流模块未使用各自日志级别的问题。
+4. 修复独立推流测试链接旧库和缺少 OpenCV 视频依赖的问题。双路软件编码测试在 CUDA 构建中也可使用 CPU 预处理。
+5. 由推流线程统一回收断开的 RTSP 会话，避免 GStreamer 内部重连与 RTP 发送并发访问旧连接。重启测试遇到 GLib 严重错误时失败。
+6. 对齐 CUDA 与 OpenCV 的 8 位双线性缩放舍入方式，修复框数量一致但坐标或分数超差的问题。
+
+Docs:
+1. 补充[设备能力查询与短测方法](docs/wiki/camera-soak.md)和[720p MJPEG 实测记录](docs/validation.md)。
+2. 补充 [YOLO 需求拆分](docs/req/REQ-0016.md)、[训练与部署指南](univision_yolo/README.md)和 CPU 回放结果。
+3. 增加[模块链接与外部轨迹接入说明](docs/design/DES-0017.md)，补充 ROS 2 启用 ONNX 后的测试环境。
+4. 补充[帧号回绕和检测头校验策略](docs/design/DES-0018.md)。
+5. 增加[预训练模型复验步骤和容差](univision_yolo/README.md)。
+6. 补充[独立模式事件配置与失败处理](docs/wiki/events.md)及[异步日志保护策略](docs/design/DES-0019.md)。
+7. 补充[采集诊断指标口径](docs/design/DES-0020.md)和[720p 采集与推理短测记录](docs/validation.md)。
+8. 补充[预处理配置](docs/wiki/image.md)和[检测器组件接入示例](docs/design/DES-0021.md)。
+9. 补充[多张量推理示例](docs/design/DES-0022.md)和跨后端验证方法。
+10. 增加 [CUDA 图像接口示例](docs/wiki/image.md)和[像素对照测试说明](docs/design/DES-0023.md)。
+11. 增加[四路回放复现步骤](docs/design/DES-0024.md)和 [CPU、RTX 测量结果](docs/validation.md)。
+12. 补充 [RTSP 断线重连测试指南](docs/design/DES-0025.md)和传输协议选择方法。
+13. 记录 [RTSP 断线时的调用栈、会话处理与复验方法](docs/design/DES-0026.md)。
+14. 记录 [PyTorch 参考框生成方法](docs/design/DES-0027.md)、模型摘要和最大绝对误差。
+15. 补充 [RTX 训练镜像构建与自训模型验证命令](univision_yolo/README.md)。
+16. 增加[区域计数配置和告警示例](docs/wiki/events.md)。
+17. 补充[视频码率测量与复验方法](docs/design/DES-0030.md)。
+18. 按 A1 至 A10 [归档测试方案、实测证据和判据](docs/acceptance/README.md)。
+19. 补充 [Humble 启动示例与故障排查](ros2/README.md#分模块启动与排查)。
+
+---
+
 [v1.0.0-rc] - 2026-12-22
 
 Add:

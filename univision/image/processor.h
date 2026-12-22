@@ -38,4 +38,7 @@ class IImageProcessor {
 // 仅链接开启 OpenCV 的图像库时提供。无效输入抛出 std::invalid_argument。
 std::unique_ptr<IImageProcessor> MakeOpenCvProcessor();
 
+// 仅 CUDA 构建提供。输入和输出均在主机，调用返回前完成设备同步。
+std::unique_ptr<IImageProcessor> MakeCudaProcessor();
+
 }  // namespace uniice::vision::image

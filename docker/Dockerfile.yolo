@@ -1,0 +1,16 @@
+ARG DEV_IMAGE=univision:dev-cpu-amd64
+FROM ${DEV_IMAGE}
+ARG TORCH_VARIANT=cpu
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 \
+    YOLO_CONFIG_DIR=/tmp/ultralytics YOLO_AUTOINSTALL=false YOLO_OFFLINE=true \
+    MPLCONFIGDIR=/tmp/matplotlib HOME=/tmp
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+RUN python3 -m pip install --no-cache-dir pip==25.3
+RUN python3 -m pip install --no-cache-dir torch==2.8.0+${TORCH_VARIANT} \
+    torchvision==0.23.0+${TORCH_VARIANT} --extra-index-url https://download.pytorch.org/whl/${TORCH_VARIANT}
+COPY univision_yolo/requirements.txt /opt/yolo/requirements.txt
+RUN python3 -m pip install --no-cache-dir -r /opt/yolo/requirements.txt
+COPY third_libs/ultralytics /opt/yolo/ultralytics
+RUN python3 -m pip install --no-deps --no-cache-dir /opt/yolo/ultralytics
+WORKDIR /workspace

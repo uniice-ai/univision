@@ -1,4 +1,4 @@
-univision_library(inference engine.cc)
+univision_library(inference engine.cc static_engine.cc)
 target_link_libraries(univision_inference PUBLIC univision::core)
 
 foreach(feature IN ITEMS ONNX TENSORRT RKNN)

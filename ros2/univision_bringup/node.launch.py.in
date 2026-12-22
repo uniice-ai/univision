@@ -1,0 +1,17 @@
+"""以独立进程运行 @node@，沿用流水线的参数和命名空间。"""
+
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
+
+
+def generate_launch_description():
+    pipeline = PathJoinSubstitution([
+        FindPackageShare('univision_ros'), 'launch', 'pipeline.launch.py'])
+    return LaunchDescription([
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(pipeline),
+            launch_arguments={'node': '@node@', 'mode': 'process'}.items())
+    ])

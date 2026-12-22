@@ -1,0 +1,33 @@
+# bus.jpg 为 810×1080。按行人轨迹中心计数，左区两人，右区一人。
+logging:
+  name: region_count
+  level: debug
+  file: {enabled: false}
+event_output: {path: build/region-count.jsonl, capacity: 8}
+channels:
+  - id: 0
+    source: {type: image, path: dataset/images/bus.jpg}
+    model: model/yolov8n.onnx
+    backend: onnx
+    rules:
+      classes: {person: 0}
+      regions:
+        left: [[0, 0], [400, 0], [400, 1080], [0, 1080]]
+        right: [[410, 0], [810, 0], [810, 1080], [410, 1080]]
+      events:
+        - id: 101
+          name: left_crowd
+          conditions:
+            operator: AND
+            rules:
+              - {type: class_filter, classes: [person]}
+              - {type: confidence, minimum: 0.65}
+              - {type: object_count, region: left, minimum: 2}
+        - id: 102
+          name: right_crowd
+          conditions:
+            operator: AND
+            rules:
+              - {type: class_filter, classes: [person]}
+              - {type: confidence, minimum: 0.65}
+              - {type: object_count, region: right, minimum: 2}

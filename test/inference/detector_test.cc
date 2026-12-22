@@ -10,21 +10,28 @@ namespace {
 
 class FixtureEngine final : public Engine {
  public:
-  Shape InputShape() const override { return {1, 3, 4, 4}; }
+  FixtureEngine() : output(6 * 21) {
+    // 32×32 输入有 21 个候选。前四个用于同类抑制、跨类重叠和填充区裁剪。
+    const float channels[6][4] = {
+        {16, 16, 16, 16}, {16, 16, 16, 0}, {32, 32, 32, 8},
+        {16, 16, 16, 8}, {.8f, .9f, 0, 1}, {0, 0, .7f, 0}};
+    for (int c = 0; c < 6; ++c) {
+      for (int i = 0; i < 4; ++i) output[c * 21 + i] = channels[c][i];
+    }
+  }
+  Shape InputShape() const override { return input_shape; }
   Shape OutputShape() const override { return shape; }
   std::vector<float> Run(const std::vector<float>& input) override {
-    EXPECT_EQ(input.size(), 48u);
+    EXPECT_EQ(input.size(), 3072u);
     EXPECT_FLOAT_EQ(input.at(0), 114.f / 255);
-    EXPECT_FLOAT_EQ(input.at(4), 1);
-    EXPECT_FLOAT_EQ(input.at(20), 0);
-    EXPECT_FLOAT_EQ(input.at(36), 0);
+    EXPECT_FLOAT_EQ(input.at(256), 1);
+    EXPECT_FLOAT_EQ(input.at(1280), 0);
+    EXPECT_FLOAT_EQ(input.at(2304), 0);
     return output;
   }
-  Shape shape{1, 6, 4};
-  // 两个同类重叠框，一个异类重叠框，一个只在填充区的框。
-  std::vector<float> output{2, 2, 2, 2, 2, 2, 2, 0,
-                            4, 4, 4, 1, 2, 2, 2, 1,
-                            .8f, .9f, 0, 1, 0, 0, .7f, 0};
+  Shape input_shape{1, 3, 32, 32};
+  Shape shape{1, 6, 21};
+  std::vector<float> output;
 };
 
 core::ImageFrame FixtureFrame() {
@@ -65,6 +72,27 @@ TEST(Detector, RejectsInvalidMetadata) {
   }
   EXPECT_FALSE(detector.Configure(std::make_unique<FixtureEngine>(),
                                  std::numeric_limits<float>::quiet_NaN(), 0).ok());
+}
+
+TEST(Detector, ValidatesGridBeforeReplacingEngine) {
+  Detector detector;
+  ASSERT_TRUE(detector.Configure(std::make_unique<FixtureEngine>(), .5f, .4f).ok());
+  for (const Shape& shape : std::vector<Shape>{{1, 300, 6}, {1, 21, 6}, {1, 6, 20}}) {
+    auto invalid = std::make_unique<FixtureEngine>();
+    invalid->shape = shape;
+    EXPECT_FALSE(detector.Configure(std::move(invalid), .5f, .4f).ok());
+  }
+  auto invalid = std::make_unique<FixtureEngine>();
+  invalid->input_shape = {1, 3, 33, 32};
+  EXPECT_FALSE(detector.Configure(std::move(invalid), .5f, .4f).ok());
+  std::vector<core::Detection> boxes;
+  ASSERT_TRUE(detector.Detect(FixtureFrame(), &boxes).ok());
+  EXPECT_EQ(boxes.size(), 2u);
+
+  auto rectangular = std::make_unique<FixtureEngine>();
+  rectangular->input_shape = {1, 3, 384, 640};
+  rectangular->shape = {1, 5, 5040};
+  EXPECT_TRUE(detector.Configure(std::move(rectangular), .5f, .4f).ok());
 }
 
 TEST(Detector, RejectsTruncatedInputAndOutputWithoutStaleResults) {

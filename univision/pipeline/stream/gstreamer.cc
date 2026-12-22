@@ -17,9 +17,11 @@
 #include "univision/pipeline/stream/nvenc.h"
 #endif
 
+#define UNIVISION_LOG_MODULE "stream"
 #define UNIVISION_LOG_DISABLE_SHORT_MACROS
 #include "univision/common/log/log.h"
 #include "univision/pipeline/stream/encoder_chain.h"
+#include "univision/pipeline/stream/session_status.h"
 
 namespace uniice::vision::pipeline {
 namespace {
@@ -71,10 +73,12 @@ class Session {
     }
     auto* bin = GST_BIN(pipeline_.get());
     source_.reset(gst_bin_get_by_name(bin, "frames"));
-    Element output(gst_bin_get_by_name(bin, "publisher"));
+    publisher_.reset(gst_bin_get_by_name(bin, "publisher"));
     bus_.reset(gst_element_get_bus(pipeline_.get()));
-    if (!source_ || !output || !bus_) throw std::runtime_error("invalid RTSP pipeline");
-    g_object_set(output.get(), "location", url.c_str(), nullptr);
+    if (!source_ || !publisher_ || !bus_) throw std::runtime_error("invalid RTSP pipeline");
+    // 由推流线程独占重连。避免插件在 RTP 发送期间关闭并复用同一个连接。
+    g_object_set(publisher_.get(), "location", url.c_str(), "udp-reconnect",
+                 FALSE, nullptr);
   }
 
   ~Session() { gst_element_set_state(pipeline_.get(), GST_STATE_NULL); }
@@ -91,9 +95,9 @@ class Session {
 
   bool Healthy() {
     while (auto* message = gst_bus_pop(bus_.get())) {
-      const auto type = GST_MESSAGE_TYPE(message);
+      const bool ended = internal::SessionEnded(message, publisher_.get());
       gst_message_unref(message);
-      if (type == GST_MESSAGE_ERROR || type == GST_MESSAGE_EOS) return false;
+      if (ended) return false;
     }
     return true;
   }
@@ -135,6 +139,7 @@ class Session {
   std::optional<Clock::time_point> origin_;
   Element pipeline_;
   Element source_;
+  Element publisher_;
   std::unique_ptr<GstBus, Unref> bus_;
 };
 }  // namespace

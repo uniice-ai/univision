@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -12,6 +13,7 @@ namespace {
 
 using core::ErrorCode;
 using core::Status;
+using Clock = std::chrono::steady_clock;
 
 class Camera final : public ICamera {
  public:
@@ -80,26 +82,69 @@ class Camera final : public ICamera {
 
   CameraStatus GetStatus() const override { return state_.load(); }
 
+  CameraStats GetStats() const override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return stats_;
+  }
+
  private:
   void Release() {
     source_->Reset();
     configured_ = false;
   }
 
+  // 只在锁内更新计数，设备 I/O 和外部回调均在锁外进行。
+  void RecordRejection(Rejection reason) {
+    switch (reason) {
+      case Rejection::kInvalidFrame: ++stats_.invalid_frames; break;
+      case Rejection::kInvalidSequence: ++stats_.invalid_sequence; break;
+      case Rejection::kPoolExhausted: ++stats_.pool_exhausted; break;
+      case Rejection::kNone: break;
+    }
+  }
+
   void Capture(FrameCallback callback) noexcept {
+    // 恢复窗口只属于本次 Start，主动 Stop 后重新启动不算断流恢复。
+    std::optional<Clock::time_point> disconnected;
     try {
       while (!stopping_) {
         // 1. 同一实例跨 Stop 和断线保留会话计数，允许驱动序号从零重启。
-        ++session_;
-        state_ = CameraStatus::kStreaming;
+        std::uint64_t session;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          session = ++stats_.session_id;
+        }
         while (!stopping_) {
           core::FrameConstPtr frame;
-          if (!source_->Read(session_, &frame)) break;
-          if (frame && !stopping_) callback(std::move(frame));
+          const bool connected = source_->Read(session, &frame);
+          {
+            std::lock_guard<std::mutex> lock(mutex_);
+            RecordRejection(source_->TakeRejection());
+            if (stopping_) return;
+            // 2. 重新打开设备但未收到有效帧时，保留首次断流时间。
+            if (!connected) {
+              if (!disconnected) {
+                disconnected = Clock::now();
+                ++stats_.disconnects;
+                state_ = CameraStatus::kRecovering;
+              }
+              break;
+            }
+            if (!frame) continue;
+            if (disconnected) {
+              stats_.last_recovery_ms =
+                  std::chrono::duration_cast<std::chrono::milliseconds>(
+                      Clock::now() - *disconnected).count();
+              ++stats_.reconnects;
+              disconnected.reset();
+              state_ = CameraStatus::kStreaming;
+            }
+            ++stats_.delivered;
+          }
+          callback(std::move(frame));
         }
         if (stopping_) break;
-        // 2. 只重建当前设备，等待期间允许 Stop 立即唤醒。
-        state_ = CameraStatus::kRecovering;
+        // 3. 只重建当前设备，等待期间允许 Stop 立即唤醒。
         do {
           source_->Reset();
           std::unique_lock<std::mutex> lock(mutex_);
@@ -118,9 +163,9 @@ class Camera final : public ICamera {
   std::unique_ptr<Source> source_;
   CameraConfig config_;
   bool configured_ = false;
-  std::uint64_t session_ = 0;
+  CameraStats stats_;
   std::thread worker_;
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   std::condition_variable wake_;
   std::atomic<bool> stopping_{false};
   std::atomic<CameraStatus> state_{CameraStatus::kClosed};

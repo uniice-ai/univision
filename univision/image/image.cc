@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #ifdef UV_OPENCV
+#include "univision/image/bgr_view.h"
 #include "univision/image/opencv.h"
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -21,6 +23,18 @@ namespace uniice::vision::image {
 namespace {
 using core::ImageFrame;
 using core::PixelFormat;
+
+enum class Backend { kCpu, kCuda, kRga };
+
+class TensorProcessor final : public ITensorProcessor {
+ public:
+  explicit TensorProcessor(Backend backend) : backend_(backend) {}
+  Letterbox Prepare(const ImageFrame& src, int width, int height,
+                    const TensorOptions& options) const override;
+
+ private:
+  const Backend backend_;
+};
 
 bool IsSemiPlanar(PixelFormat format) {
   return format == PixelFormat::kNv12 || format == PixelFormat::kNv21;
@@ -55,7 +69,7 @@ void CheckFrame(const ImageFrame& src) {
 
 #ifndef UV_OPENCV
 // 无 SDK 路径沿用 OpenCV 的 BT.601 限幅约定。每个色度样本覆盖 2×2 像素。
-void ReadYuv(const ImageFrame& src, int x, int y, float* output, int area) {
+void ReadYuv(const ImageFrame& src, int x, int y, std::uint8_t* rgb) {
   const auto& luma = src.planes[0];
   const auto& chroma = src.planes[1];
   const auto* data = src.buffer->data();
@@ -65,12 +79,12 @@ void ReadYuv(const ImageFrame& src, int x, int y, float* output, int area) {
   const int u = pair[vu ? 1 : 0] - 128;
   const int v = pair[vu ? 0 : 1] - 128;
   const int light = 298 * std::max(0, value - 16);
-  const auto normalize = [](int channel) {
-    return std::clamp((channel + 128) / 256, 0, 255) / 255.f;
+  const auto clamp = [](int channel) {
+    return std::clamp((channel + 128) / 256, 0, 255);
   };
-  output[0] = normalize(light + 409 * v);
-  output[area] = normalize(light - 100 * u - 208 * v);
-  output[2 * area] = normalize(light + 516 * u);
+  rgb[0] = clamp(light + 409 * v);
+  rgb[1] = clamp(light - 100 * u - 208 * v);
+  rgb[2] = clamp(light + 516 * u);
 }
 #else
 // OpenCV 的外部视图需要可写指针，此处只将其作为转换输入。
@@ -80,7 +94,7 @@ cv::Mat View(const ImageFrame& src, int plane, int rows, int cols, int type) {
   return cv::Mat(rows, cols, type, data, rows == 1 ? 0 : p.stride);
 }
 
-// RGB 视图仅在预处理期间借用。BGR 画布必须独立于输入，供下游绘制。
+// 格式相同时只读借用输入，调用方若要绘制需先复制。
 cv::Mat ReadColor(const ImageFrame& src, PixelFormat target) {
   const auto& p = src.planes.front();
   const bool bgr = target == PixelFormat::kBgr8;
@@ -126,18 +140,21 @@ cv::Mat ReadColor(const ImageFrame& src, PixelFormat target) {
   }
   CheckRows(p, src.width * channels, src.height);
   const auto raw = View(src, 0, src.height, src.width, CV_8UC(channels));
-  if (src.format == target) return bgr ? raw.clone() : raw;
+  if (src.format == target) return raw;
   cv::cvtColor(raw, result, code);
   return result;
 }
 
-#ifndef UV_CUDA
-cv::Mat Resize(const cv::Mat& rgb, int width, int height) {
 #ifdef UV_RGA
+cv::Mat ResizeRga(const cv::Mat& rgb, int width, int height) {
   // 1. RGB888 按 16 像素对齐行跨度，保留有效宽度以免改变坐标映射。
   const auto stride = [](int cols) { return (cols + 15) / 16 * 16; };
-  cv::Mat packed(rgb.rows, stride(rgb.cols), CV_8UC3, cv::Scalar::all(0));
-  rgb.copyTo(packed.colRange(0, rgb.cols));
+  cv::Mat packed = rgb;
+  if (rgb.step != 3u * stride(rgb.cols) || rgb.cols != stride(rgb.cols) ||
+      reinterpret_cast<std::uintptr_t>(rgb.data) % 16 != 0) {
+    packed = cv::Mat(rgb.rows, stride(rgb.cols), CV_8UC3, cv::Scalar::all(0));
+    rgb.copyTo(packed.colRange(0, rgb.cols));
+  }
   cv::Mat aligned(height, stride(width), CV_8UC3);
   const auto input = wrapbuffer_virtualaddr_t(
       packed.data, rgb.cols, rgb.rows, packed.cols, packed.rows, RK_FORMAT_RGB_888);
@@ -155,43 +172,55 @@ cv::Mat Resize(const cv::Mat& rgb, int width, int height) {
   }
   // 3. 返回持有底层缓冲的视图，后续按实际行跨度逐行读取。
   return aligned.colRange(0, width);
-#else
-  cv::Mat dst(height, width, CV_8UC3);
-  cv::resize(rgb, dst, dst.size());
-  return dst;
-#endif
 }
 #endif
 #endif
-}  // namespace
 
-#ifdef UV_OPENCV
-cv::Mat CopyBgr(const ImageFrame& frame) {
-  CheckFrame(frame);
-  return ReadColor(frame, PixelFormat::kBgr8);
-}
-#endif
-
-Letterbox Prepare(const ImageFrame& src, int width, int height) {
+Letterbox TensorProcessor::Prepare(const ImageFrame& src, int width, int height,
+                                   const TensorOptions& options) const {
   // 1. 限制尺寸并检查跨度，保留实际缩放尺寸用于反变换。
   CheckFrame(src);
   if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
     throw std::invalid_argument("invalid image dimensions or planes");
   }
+  if (!(options.scale > 0 && options.scale * 255.0 <= std::numeric_limits<float>::max())) {
+    throw std::invalid_argument("invalid tensor scale");
+  }
   const double scale = std::min(double(width) / src.width, double(height) / src.height);
   const int w = std::max(1, static_cast<int>(std::round(scale * src.width)));
   const int h = std::max(1, static_cast<int>(std::round(scale * src.height)));
   const int area = width * height;
+  // 默认路径保留逐像素除法的舍入行为，避免改变既有检测阈值附近的结果。
+  const auto normalize = [&](float value) {
+    return options.scale == 1.f / 255 ? value / 255.f : value * options.scale;
+  };
   Letterbox image{(width - w) / 2, (height - h) / 2, w, h,
-                  std::vector<float>(3 * area, 114.f / 255)};
-#ifdef UV_CUDA
-  // 2. 保留输入视图到 CUDA 流完成，线程间不共享设备工作区。
-  const auto rgb = ReadColor(src, PixelFormat::kRgb8);
-  PrepareCuda(rgb.data, rgb.step, rgb.cols, rgb.rows, width, height, &image);
-#else
-  // 2. 选择编译期图像后端。无 SDK 时使用最近邻缩放。
+                  std::vector<float>(3 * area, normalize(options.fill))};
+  // 2. 仅在实例指定的后端执行缩放。无 SDK 的 CPU 路径使用最近邻插值。
 #ifdef UV_OPENCV
-  const auto resized = Resize(ReadColor(src, PixelFormat::kRgb8), w, h);
+  const auto rgb = ReadColor(src, PixelFormat::kRgb8);
+  cv::Mat resized;
+  switch (backend_) {
+    case Backend::kCpu:
+      if (rgb.cols == w && rgb.rows == h) {
+        resized = rgb;
+      } else {
+        cv::resize(rgb, resized, {w, h});
+      }
+      break;
+#ifdef UV_CUDA
+    case Backend::kCuda:
+      PrepareCuda(rgb.data, rgb.step, rgb.cols, rgb.rows, width, height, options, &image);
+      return image;
+#endif
+#ifdef UV_RGA
+    case Backend::kRga:
+      resized = ResizeRga(rgb, w, h);
+      break;
+#endif
+    default:
+      throw std::logic_error("unavailable image backend");
+  }
 #else
   const bool gray = src.format == PixelFormat::kGray8;
   const bool planar = IsSemiPlanar(src.format);
@@ -203,30 +232,70 @@ Letterbox Prepare(const ImageFrame& src, int width, int height) {
   if (!planar) CheckRows(src.planes[0], src.width * channels, src.height);
   const auto* data = src.buffer->data() + src.planes[0].offset;
 #endif
-  // 3. 交错通道转 RGB CHW，归一化到 [0,1]。
+  // 3. 按模型约定写入张量，通道步长决定 RGB 是平面还是交错排列。
+  const int channel_stride = options.channels_first ? area : 1;
+  const int pixel_stride = options.channels_first ? 1 : 3;
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) {
       const int offset = (y + image.top) * width + x + image.left;
 #ifdef UV_OPENCV
       const auto* pixel = resized.ptr<uint8_t>(y) + 3 * x;
-      for (int c = 0; c < 3; ++c) image.rgb[c * area + offset] = pixel[c] / 255.f;
 #else
       const int sx = x * src.width / w;
       const int sy = y * src.height / h;
+      std::uint8_t pixel[3];
       if (planar) {
-        ReadYuv(src, sx, sy, image.rgb.data() + offset, area);
-        continue;
-      }
-      const auto* pixel = data + sy * src.planes[0].stride + sx * channels;
-      for (int c = 0; c < 3; ++c) {
-        const int index = gray ? 0 : (src.format == PixelFormat::kRgb8 ? c : 2 - c);
-        image.rgb[c * area + offset] = pixel[index] / 255.f;
+        ReadYuv(src, sx, sy, pixel);
+      } else {
+        const auto* raw = data + sy * src.planes[0].stride + sx * channels;
+        for (int c = 0; c < 3; ++c) {
+          const int index = gray ? 0 : (src.format == PixelFormat::kRgb8 ? c : 2 - c);
+          pixel[c] = raw[index];
+        }
       }
 #endif
+      for (int c = 0; c < 3; ++c) {
+        image.rgb[offset * pixel_stride + c * channel_stride] = normalize(pixel[c]);
+      }
     }
   }
-#endif
   return image;
+}
+
+}  // namespace
+
+#ifdef UV_OPENCV
+cv::Mat internal::ReadBgr(const ImageFrame& frame) {
+  CheckFrame(frame);
+  return ReadColor(frame, PixelFormat::kBgr8);
+}
+
+cv::Mat CopyBgr(const ImageFrame& frame) {
+  auto pixels = internal::ReadBgr(frame);
+  return frame.format == PixelFormat::kBgr8 ? pixels.clone() : pixels;
+}
+#endif
+
+std::shared_ptr<const ITensorProcessor> MakeTensorProcessor(const std::string& backend) {
+#ifdef UV_CUDA
+  if (backend == "auto" || backend == "cuda") {
+    return std::make_shared<TensorProcessor>(Backend::kCuda);
+  }
+#endif
+#ifdef UV_RGA
+  if (backend == "auto" || backend == "rga") {
+    return std::make_shared<TensorProcessor>(Backend::kRga);
+  }
+#endif
+  if (backend == "auto" || backend == "cpu") {
+    return std::make_shared<TensorProcessor>(Backend::kCpu);
+  }
+  throw std::invalid_argument("unknown or unavailable tensor processor");
+}
+
+Letterbox Prepare(const ImageFrame& src, int width, int height) {
+  static const auto processor = MakeTensorProcessor("auto");
+  return processor->Prepare(src, width, height, {114, 1.f / 255, true});
 }
 
 }  // namespace uniice::vision::image

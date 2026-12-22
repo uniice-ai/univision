@@ -1,8 +1,11 @@
-#include "univision/inference/engine.h"
+#include "univision/inference/static_engine.h"
 
 #include <atomic>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include <NvInfer.h>
 #include <cuda_runtime_api.h>
@@ -22,9 +25,20 @@ struct Logger final : nvinfer1::ILogger {
   std::atomic<bool> failed{false};
 };
 
+struct DeviceFree {
+  void operator()(void* data) const noexcept { cudaFree(data); }
+};
+
 struct DeviceBuffer {
-  void* data = nullptr;
-  ~DeviceBuffer() { if (data) cudaFree(data); }
+  explicit DeviceBuffer(const TensorInfo& tensor)
+      : bytes(Elements(tensor.shape) * sizeof(float)) {
+    void* address = nullptr;
+    Check(cudaMalloc(&address, bytes));
+    data.reset(address);
+  }
+
+  std::size_t bytes;
+  std::unique_ptr<void, DeviceFree> data;
 };
 
 struct Stream {
@@ -48,7 +62,7 @@ Shape ReadShape(const nvinfer1::ICudaEngine& engine, const char* name) {
   return Shape(dims.d, dims.d + dims.nbDims);
 }
 
-class TensorRtEngine final : public Engine {
+class TensorRtEngine final : public StaticEngine {
  public:
   explicit TensorRtEngine(const std::string& path) {
     // 1. 仅加载由受信工具按目标 GPU 与运行时生成的静态引擎。
@@ -60,63 +74,76 @@ class TensorRtEngine final : public Engine {
     runtime_.reset(nvinfer1::createInferRuntime(logger_));
     if (!runtime_) throw std::runtime_error("TensorRT runtime creation failed");
     engine_.reset(runtime_->deserializeCudaEngine(plan.data(), plan.size()));
-    if (!engine_ || engine_->getNbIOTensors() != 2) {
-      throw std::runtime_error("incompatible TensorRT plan");
-    }
-    // 2. 按名称绑定，避免假设输入在枚举表中的位置。
-    const char* input = nullptr;
-    const char* output = nullptr;
-    for (int i = 0; i < 2; ++i) {
-      auto name = engine_->getIOTensorName(i);
-      if (engine_->getTensorIOMode(name) == nvinfer1::TensorIOMode::kINPUT) {
-        input = name;
-      } else {
-        output = name;
+    if (!engine_) throw std::runtime_error("incompatible TensorRT plan");
+
+    // 2. 输入和输出可能交错枚举。各组保持引擎声明顺序，先校验再分配显存。
+    std::vector<TensorInfo> inputs, outputs;
+    for (int i = 0; i < engine_->getNbIOTensors(); ++i) {
+      const char* name = engine_->getIOTensorName(i);
+      if (!name || !*name) throw std::invalid_argument("missing TensorRT tensor name");
+      switch (engine_->getTensorIOMode(name)) {
+        case nvinfer1::TensorIOMode::kINPUT:
+          inputs.push_back({name, ReadShape(*engine_, name)});
+          break;
+        case nvinfer1::TensorIOMode::kOUTPUT:
+          outputs.push_back({name, ReadShape(*engine_, name)});
+          break;
+        default:
+          throw std::invalid_argument("unexpected TensorRT tensor mode");
       }
     }
-    if (!input || !output) throw std::invalid_argument("expected one input and output");
-    in_ = ReadShape(*engine_, input);
-    out_ = ReadShape(*engine_, output);
-    Check(cudaMalloc(&src_.data, Elements(in_) * sizeof(float)));
-    Check(cudaMalloc(&dst_.data, Elements(out_) * sizeof(float)));
+    SetBindings(std::move(inputs), std::move(outputs));
+
+    // 3. 静态形状只需绑定一次，后续每次推理复用同一组设备地址。
     Check(cudaStreamCreateWithFlags(&stream_.handle, cudaStreamNonBlocking));
     context_.reset(engine_->createExecutionContext());
-    if (!context_ || !context_->setTensorAddress(input, src_.data) ||
-        !context_->setTensorAddress(output, dst_.data) || logger_.failed) {
-      throw std::runtime_error("TensorRT binding failed");
-    }
-  }
-
-  Shape InputShape() const override { return in_; }
-  Shape OutputShape() const override { return out_; }
-
-  std::vector<float> Run(const std::vector<float>& input) override {
-    if (input.size() != Elements(in_)) throw std::invalid_argument("input size");
-    std::vector<float> result(Elements(out_));
-    // 同一流串行拷贝与推理。异常路径也必须等待主机指针不再被使用。
-    auto stream = stream_.handle;
-    try {
-      Check(cudaMemcpyAsync(src_.data, input.data(), input.size() * sizeof(float),
-                            cudaMemcpyHostToDevice, stream));
-      if (!context_->enqueueV3(stream)) throw std::runtime_error("enqueueV3 failed");
-      Check(cudaMemcpyAsync(result.data(), dst_.data, result.size() * sizeof(float),
-                            cudaMemcpyDeviceToHost, stream));
-      Check(cudaStreamSynchronize(stream));
-    } catch (...) {
-      cudaStreamSynchronize(stream);
-      throw;
-    }
-    return result;
+    if (!context_) throw std::runtime_error("TensorRT context creation failed");
+    Bind(Inputs(), &src_);
+    Bind(Outputs(), &dst_);
+    if (logger_.failed) throw std::runtime_error("TensorRT initialization failed");
   }
 
  private:
+  void Bind(const std::vector<TensorInfo>& tensors,
+            std::vector<DeviceBuffer>* buffers) {
+    buffers->reserve(tensors.size());
+    for (const auto& tensor : tensors) {
+      auto& buffer = buffers->emplace_back(tensor);
+      if (!context_->setTensorAddress(tensor.name.c_str(), buffer.data.get())) {
+        throw std::runtime_error("TensorRT binding failed");
+      }
+    }
+  }
+
+  void Execute(const std::vector<const float*>& inputs,
+               const std::vector<float*>& outputs) override {
+    // 1. 基类已按名称重排主机指针，按注册顺序在同一流提交传输和计算。
+    const auto stream = stream_.handle;
+    try {
+      for (std::size_t i = 0; i < src_.size(); ++i) {
+        Check(cudaMemcpyAsync(src_[i].data.get(), inputs[i], src_[i].bytes,
+                              cudaMemcpyHostToDevice, stream));
+      }
+      if (!context_->enqueueV3(stream)) throw std::runtime_error("enqueueV3 failed");
+      for (std::size_t i = 0; i < dst_.size(); ++i) {
+        Check(cudaMemcpyAsync(outputs[i], dst_[i].data.get(), dst_[i].bytes,
+                              cudaMemcpyDeviceToHost, stream));
+      }
+      Check(cudaStreamSynchronize(stream));
+    } catch (...) {
+      // 2. 中途失败也必须等已提交的工作结束，防止异步访问已归还的主机内存。
+      cudaStreamSynchronize(stream);
+      throw;
+    }
+  }
+
+  // 按声明逆序释放：先同步销毁流，再销毁执行上下文，最后回收绑定显存和引擎。
   Logger logger_;
   std::unique_ptr<nvinfer1::IRuntime> runtime_;
   std::unique_ptr<nvinfer1::ICudaEngine> engine_;
-  DeviceBuffer src_, dst_;
+  std::vector<DeviceBuffer> src_, dst_;
   std::unique_ptr<nvinfer1::IExecutionContext> context_;
   Stream stream_;
-  Shape in_, out_;
 };
 }  // namespace
 

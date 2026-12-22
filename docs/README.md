@@ -4,10 +4,27 @@
 
 [版本档案](releases/README.md) · [变更记录](../CHANGELOG.md)
 
-[当前流水线](wiki/pipeline.md) · [容器部署](wiki/deployment.md) · [验证记录](validation.md)
+[当前流水线](wiki/pipeline.md) · [容器部署](wiki/deployment.md) · [验证记录](validation.md) · [按测试项归档](acceptance/README.md)
+
+[启动参数与别名](design/DES-0032.md) · [启动需求](req/REQ-0032.md)
 
 | 阅读目的 | 入口 |
 | --- | --- |
+| 微调 YOLO 并部署 | [需求拆分](req/REQ-0016.md) · [设计](design/DES-0016.md) · [操作指南](../univision_yolo/README.md) |
+| 独立链接跟踪、事件、绘制和推流 | [模块边界](req/REQ-0017.md) · [链接与输入约定](design/DES-0017.md) |
+| 排查帧号回绕与模型输出不匹配 | [需求](req/REQ-0018.md) · [校验策略](design/DES-0018.md) |
+| 保存与排查独立模式事件 | [使用说明](wiki/events.md) · [需求拆分](req/REQ-0019.md) · [设计](design/DES-0019.md) |
+| 定位采集丢帧与断流 | [需求](req/REQ-0020.md) · [诊断口径](design/DES-0020.md) |
+| 同时使用 CPU 与 CUDA 预处理 | [配置](wiki/image.md) · [需求](req/REQ-0021.md) · [组件接入](design/DES-0021.md) |
+| 接入多输入与多输出模型 | [需求](req/REQ-0022.md) · [绑定示例](design/DES-0022.md) |
+| 使用 CUDA 处理主机图像 | [需求](req/REQ-0023.md) · [实现与验证](design/DES-0023.md) |
+| 测量四路 1080p 离线吞吐量 | [需求](req/REQ-0024.md) · [复现方法](design/DES-0024.md) |
+| 验证 RTSP 的 TCP 与 UDP 重连 | [需求](req/REQ-0025.md) · [复现方法](design/DES-0025.md) |
+| 排查 RTSP 断线时的 GLib 断言 | [需求](req/REQ-0026.md) · [原因及回归方法](design/DES-0026.md) |
+| 核对 PT、ONNX 与 TensorRT 检测框 | [需求](req/REQ-0027.md) · [逐框验证](design/DES-0027.md) |
+| 验证自训 YOLO 在 CPU 与 RTX 的部署结果 | [需求](req/REQ-0028.md) · [训练与 C++ 回放](design/DES-0028.md) |
+| 按区域统计目标和告警 | [需求](req/REQ-0029.md) · [示例](wiki/events.md) · [设计](design/DES-0029.md) |
+| RTSP 重启前后视频码率 | [需求](req/REQ-0030.md) · [设计与复验](design/DES-0030.md) |
 | 核对最初建议与示例 | [用户提供的实施计划原文](req/sources/original-plan.md)，2026-12-22 收到，未标版本 |
 | 查目标、边界和验收证据 | [REQ-0001 总体需求](req/REQ-0001.md) |
 | 复现相机稳定性验证 | [无设备检查与实机长测](wiki/camera-soak.md) |

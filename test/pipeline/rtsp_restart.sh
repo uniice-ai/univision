@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 image=${UNIVISION_TEST_IMAGE:-univision:dev-cpu-amd64}
+transport=${UNIVISION_TEST_TRANSPORT:-tcp}
+case "$transport" in
+  tcp|udp) ;;
+  *) echo "Use tcp or udp for UNIVISION_TEST_TRANSPORT" >&2; exit 2 ;;
+esac
 # 可批量传入 UNIVISION_TEST_ENCODERS=x264enc,h264_nvenc,hevc_nvenc。
 batch=${UNIVISION_TEST_ENCODERS:-${UNIVISION_TEST_ENCODER:-x264enc}}
 if [[ ${UNIVISION_TEST_DUAL:-0} == 1 && $batch == *[[:space:],]* ]]; then
@@ -40,6 +45,7 @@ cleanup() {
 trap cleanup EXIT
 network=$(docker network create --internal univision_test_stream_net)
 server=$(docker run -d --network "$network" --network-alias media \
+  -e MTX_RTSPTRANSPORTS="$transport" \
   -v "$PWD/media_server/mediamtx:/mediamtx:ro" \
   -v "$PWD/media_server/mediamtx.yml:/mediamtx.yml:ro" \
   --name univision_test_mediamtx_amd64 "$media_image")
@@ -61,16 +67,18 @@ client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
     -u "$(id -u):$(id -g)" -v "$PWD:/workspace:ro" -w /workspace \
     -e UNIVISION_TEST_DUAL="${UNIVISION_TEST_DUAL:-0}" \
     -e UNIVISION_TEST_DEPLOY="${UNIVISION_TEST_DEPLOY:-deploy/univision}" \
+    --ulimit core=0 -e G_DEBUG=fatal-criticals \
     -e HOME=/tmp -e UNIVISION_TEST_MEDIAMTX_HOST=media \
-    -e 'OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp' \
+    -e UNIVISION_TEST_TRANSPORT="$transport" \
+    -e "OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;$transport" \
     "$image" bash -ec '
       source scripts/rtx_env.sh
-      export LD_LIBRARY_PATH="$PWD/deploy/univision/lib:$PWD/build/sdk/onnxruntime-linux-x64-1.20.1/lib:$LD_LIBRARY_PATH"
+      export LD_LIBRARY_PATH="$PWD/$UNIVISION_TEST_DEPLOY/lib:$PWD/build/sdk/onnxruntime-linux-x64-1.20.1/lib:$LD_LIBRARY_PATH"
       if [[ $UNIVISION_TEST_DUAL == 1 ]]; then
         exec timeout 80 bash test/pipeline/dual_stream.sh "$1"
       fi
       g++ -std=c++17 -I. test/pipeline/stream_test.cc -o /tmp/stream_test \
-        -Ldeploy/univision/lib -lunivision_pipeline $(pkg-config --libs --cflags opencv4 libavformat libavcodec libavutil) \
+        -L"$UNIVISION_TEST_DEPLOY/lib" -lunivision_stream $(pkg-config --libs --cflags opencv4 libavformat libavcodec libavutil) \
         -lgtest_main -lgtest -pthread
       for encoder in "$@"; do
         export UNIVISION_TEST_ENCODER="$encoder"
