@@ -2,6 +2,18 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v0.6.0-beta] - 2026-12-22
+
+Add:
+1. 新增 CUDA 图像预处理内核，融合双线性缩放、填充、归一化和通道重排。
+2. 增加单缓冲区循环复用测试，核对 GPU 回传完成后的数据与 OpenCV 参考值。
+
+Docs:
+1. 更新 [RTX 构建步骤](docs/wiki/deployment.md)和[推理基准](docs/validation.md)。
+2. 记录[RTX 图像加速与推理的验证结果和兼容限制](docs/releases/v0.6.0-beta.md)。
+
+---
+
 [v0.5.0-beta] - 2026-12-22
 
 Add:

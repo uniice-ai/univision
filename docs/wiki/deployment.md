@@ -14,6 +14,8 @@ docker run --rm --gpus all --name univision_dev_rtx_amd64 \
     cmake -S . -B build/vision -G Ninja -DUNIVISION_SOURCE_DEPS=ON \
       -DUNIVISION_WITH_OPENCV=ON -DUNIVISION_WITH_ONNX=ON \
       -DUNIVISION_WITH_TENSORRT=ON -DCUDAToolkit_ROOT=$CUDAToolkit_ROOT \
+      -DCMAKE_CUDA_COMPILER="$CUDAToolkit_ROOT/bin/nvcc" \
+      -DUNIVISION_WITH_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=120 \
       -DUNIVISION_BUILD_TESTS=ON -DUNIVISION_TEST_REPLAY=ON -DUNIVISION_BUILD_BENCHMARKS=ON
     cmake --build build/vision -j4
     deploy/univision/test/convert_model model/yolov8n.onnx model/yolov8n.engine'
@@ -26,7 +28,7 @@ docker run --rm --gpus all --name univision_test_rtx_amd64 \
     deploy/univision/test/vision_benchmark build/bus.jpg model/yolov8n.engine tensorrt 10 100'
 ```
 
-默认用 CPU 预处理。启用 `UNIVISION_WITH_CUDA` 需另行构建支持 cudawarping 的 OpenCV。不同配置写入相同的 deploy 目录，切换构建树后须清理并重建该树的目标，避免混用库。需要并行对照时用独立工作区。
+默认用 CPU 预处理。上例为 RTX 5060 显式启用 CUDA 内核，其他设备需按计算能力修改架构值。内核融合缩放、填充和归一化，回传主机张量后才释放输入。启用 NVENC 时为 Docker 添加 `-e NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`。不同配置写入相同的 deploy 目录，切换构建树后须清理并重建该树的目标，避免混用库。需要并行对照时用独立工作区。
 
 ## 生产镜像
 

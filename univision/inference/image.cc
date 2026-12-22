@@ -10,7 +10,7 @@
 #include <opencv2/imgproc.hpp>
 #endif
 #ifdef UV_CUDA
-#include <opencv2/cudawarping.hpp>
+#include "univision/inference/backends/cuda/letterbox.h"
 #endif
 #ifdef UV_RGA
 #include <im2d.h>
@@ -73,15 +73,10 @@ cv::Mat ReadRgb(const ImageFrame& src) {
   return rgb;
 }
 
+#ifndef UV_CUDA
 cv::Mat Resize(const cv::Mat& rgb, int width, int height) {
   cv::Mat dst(height, width, CV_8UC3);
-#if defined(UV_CUDA)
-  // 同步下载完成后才允许输入帧引用释放。
-  cv::cuda::GpuMat input, output;
-  input.upload(rgb);
-  cv::cuda::resize(input, output, dst.size());
-  output.download(dst);
-#elif defined(UV_RGA)
+#ifdef UV_RGA
   const auto packed = rgb.isContinuous() ? rgb : rgb.clone();
   auto input = wrapbuffer_virtualaddr(packed.data, rgb.cols, rgb.rows, RK_FORMAT_RGB_888);
   auto output = wrapbuffer_virtualaddr(dst.data, width, height, RK_FORMAT_RGB_888);
@@ -93,6 +88,7 @@ cv::Mat Resize(const cv::Mat& rgb, int width, int height) {
 #endif
   return dst;
 }
+#endif
 #endif
 }  // namespace
 
@@ -121,6 +117,11 @@ Letterbox Prepare(const ImageFrame& src, int width, int height) {
   const int area = width * height;
   Letterbox image{(width - w) / 2, (height - h) / 2, w, h,
                   std::vector<float>(3 * area, 114.f / 255)};
+#ifdef UV_CUDA
+  // 2. 保留输入视图到 CUDA 流完成，线程间不共享设备工作区。
+  const auto rgb = ReadRgb(src);
+  PrepareCuda(rgb.data, rgb.step, rgb.cols, rgb.rows, width, height, &image);
+#else
   // 2. 选择编译期图像后端。无 SDK 时使用最近邻缩放。
 #ifdef UV_OPENCV
   const auto resized = Resize(ReadRgb(src), w, h);
@@ -149,6 +150,7 @@ Letterbox Prepare(const ImageFrame& src, int width, int height) {
 #endif
     }
   }
+#endif
   return image;
 }
 
