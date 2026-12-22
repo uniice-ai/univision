@@ -1,0 +1,12 @@
+benchmark	1.6.1	6132883bc8c9b0df5375b16ab520fac1a85dc9e4cf5be59480448ece74b278d4	https://codeload.github.com/google/benchmark/tar.gz/refs/tags/v1.6.1	benchmark-1.6.1.tar.gz
+common_interfaces	4.2.3	f4be9343a4c028fcf5403d90c120bca78aea1bbe2a04ae9838a7f73c347366c6	https://codeload.github.com/ros2/common_interfaces/tar.gz/refs/tags/4.2.3	common_interfaces-4.2.3.tar.gz
+fmt	8.1.1	3d794d3cf67633b34b2771eb9f073bde87e846e0d395d254df7b211ef1ec7346	https://codeload.github.com/fmtlib/fmt/tar.gz/refs/tags/8.1.1	fmt-8.1.1.tar.gz
+googletest	1.11.0	b4870bf121ff7795ba20d20bcdd8627b8e088f2d1dab299a031c1034eddc93d5	https://codeload.github.com/google/googletest/tar.gz/refs/tags/release-1.11.0	googletest-1.11.0.tar.gz
+gstreamer	1.20.3	a601988c4739388590efd8a0884988aa3ca358d6434bf129707204193754d729	https://codeload.github.com/GStreamer/gstreamer/tar.gz/refs/tags/1.20.3	gstreamer-1.20.3.tar.gz
+image_common	3.1.12	d412d8891f9e41f2ee3ded11c364350ccdcef4e0a686812a0fc49c674f6b868c	https://codeload.github.com/ros-perception/image_common/tar.gz/refs/tags/3.1.12	image_common-3.1.12.tar.gz
+mediamtx	1.21.3	b6d0f252adb85be5d1a3897a22883af335b54218b6cc66c831e3dd1cc03c6f36	https://codeload.github.com/bluenviron/mediamtx/tar.gz/refs/tags/v1.21.3	mediamtx-1.21.3.tar.gz
+opencv	4.5.4	c20bb83dd790fc69df9f105477e24267706715a9d3c705ca1e7f613c7b3bad3d	https://codeload.github.com/opencv/opencv/tar.gz/4.5.4	opencv-4.5.4.tar.gz
+rclcpp	16.0.10	fdce211b36072f35f029ea87f6d695669074b7d54f1f357a17be86608f4812e7	https://codeload.github.com/ros2/rclcpp/tar.gz/refs/tags/16.0.10	rclcpp-16.0.10.tar.gz
+spdlog	1.9.2	6fff9215f5cb81760be4cc16d033526d1080427d236e86d70bb02994f85e3d38	https://codeload.github.com/gabime/spdlog/tar.gz/refs/tags/v1.9.2	spdlog-1.9.2.tar.gz
+vision_msgs	4.1.1	1f54c590e5195dc3112e682eaf0abab47d244bc739e61102bdf183a8fe79f124	https://codeload.github.com/ros-perception/vision_msgs/tar.gz/refs/tags/4.1.1	vision_msgs-4.1.1.tar.gz
+yaml-cpp	0.7.0	43e6a9fcb146ad871515f0d0873947e5d497a1c9c60c58cb102a97b47208b7c3	https://codeload.github.com/jbeder/yaml-cpp/tar.gz/refs/tags/yaml-cpp-0.7.0	yaml-cpp-0.7.0.tar.gz

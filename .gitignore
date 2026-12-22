@@ -9,3 +9,7 @@
 /model/*.onnx
 /model/*.engine
 /model/*.pt
+/third_libs/*
+!/third_libs/*.tsv
+!/third_libs/*.md
+!/third_libs/*.sh

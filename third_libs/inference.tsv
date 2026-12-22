@@ -1,0 +1,4 @@
+librga	1.10.0	4d56f2d8577af6c09077212e16db91482b017fbf8ee78b4aa14ef3d4b30ae6d9	https://codeload.github.com/airockchip/librga/tar.gz/refs/tags/v1.10.0	librga-1.10.0.tar.gz
+onnxruntime	1.20.1	d4c005506a2bbf88a838b14f8d1578406b8be2fb64abb50beeff908fb272529e	https://codeload.github.com/microsoft/onnxruntime/tar.gz/refs/tags/v1.20.1	onnxruntime-1.20.1.tar.gz
+rknn	2.3.2	fa297b4ef8111372b3853ff6c29c520a12242708fb431a0989d8b82cc479233b	https://codeload.github.com/airockchip/rknn-toolkit2/tar.gz/refs/tags/v2.3.2	rknn-2.3.2.tar.gz
+tensorrt	10.16	239bee69b7e8257b6add47f631c95a9e91cc07e0861365e9aa3f66a08bb166ae	https://codeload.github.com/NVIDIA/TensorRT/tar.gz/refs/tags/v10.16	tensorrt-10.16.tar.gz
