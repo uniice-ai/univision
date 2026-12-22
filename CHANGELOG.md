@@ -8,6 +8,7 @@ Add:
 1. ROS 2 相机节点支持通过 Launch 设置分辨率、帧率和 YUYV、MJPEG 格式，采用两帧队列独立发布。
 2. 新增相机话题 QoS、标定、时间戳及异常输入的进程内测试。
 3. 新增 camera_soak，按会话统计帧率、有效载荷、缺帧、重连和进程常驻内存。
+4. 支持按通道单独配置原图和带框 RTSP 输出、编码尺寸、码率、GOP、队列容量与重连策略。
 
 Fix:
 1. 打开相机前检查参数，丢弃截短图像并继续处理后续有效帧。
@@ -15,6 +16,7 @@ Fix:
 Docs:
 1. 补充[相机发布与标定说明](ros2/README.md)及[验证范围](docs/validation.md)。
 2. 补充 [V4L2 采集稳定性验证方法](docs/wiki/camera-soak.md)。
+3. 补充[双路推流配置](docs/wiki/pipeline.md)和 [ROS 2 启动参数](ros2/README.md)。
 
 ---
 

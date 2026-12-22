@@ -7,6 +7,8 @@
 #include <gst/gst.h>
 #include <opencv2/core.hpp>
 
+#include "univision/pipeline/stream.h"
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libswscale/swscale.h>
@@ -17,21 +19,22 @@ namespace uniice::vision::pipeline {
 // FFmpeg 使用新版 NVENC 预设。每个推流线程独占一个硬件编码会话。
 class NvEncoder {
  public:
-  NvEncoder(int width, int height, int fps, bool hevc) {
+  NvEncoder(const StreamConfig& config, bool hevc) {
     const auto* codec =
         avcodec_find_encoder_by_name(hevc ? "hevc_nvenc" : "h264_nvenc");
     if (!codec) throw std::runtime_error("missing FFmpeg NVENC codec");
     context_.reset(avcodec_alloc_context3(codec));
     if (!context_ || !frame_ || !packet_) throw std::bad_alloc();
 
-    // 1. 禁用 B 帧和前瞻。恒定码率目标 2500 kbit/s，每秒一个 IDR。
+    // 1. 配置的码率单位为 kbit/s，FFmpeg 使用 bit/s。GOP 单位为帧。
+    const int width = config.width, height = config.height;
     context_->width = width;
     context_->height = height;
     context_->pix_fmt = AV_PIX_FMT_NV12;
-    context_->time_base = {1, fps};
-    context_->framerate = {fps, 1};
-    context_->bit_rate = 2500000;
-    context_->gop_size = fps;
+    context_->time_base = {1, config.fps};
+    context_->framerate = {config.fps, 1};
+    context_->bit_rate = config.bitrate_kbps * 1000LL;
+    context_->gop_size = config.gop;
     context_->max_b_frames = 0;
     AVDictionary* options = nullptr;
     av_dict_set(&options, "preset", "p3", 0);

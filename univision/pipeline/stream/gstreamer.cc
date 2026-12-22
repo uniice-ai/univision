@@ -25,17 +25,47 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-std::string EncoderChain(const std::string& encoder, int fps) {
+StreamConfig Validate(StreamConfig config) {
+  // 在创建插件、分配缓冲区之前检查尺寸、运行参数和队列上限。
+  const int w = config.width, h = config.height;
+  if (w <= 0 || h <= 0 || w % 2 || h % 2 || w > 16384 || h > 16384 ||
+      GST_ROUND_UP_4(static_cast<gsize>(w) * 3) > G_MAXSIZE / h) {
+    throw std::invalid_argument("invalid stream dimensions");
+  }
+  if (config.gop == 0) config.gop = config.fps;
+  if (config.fps <= 0 || config.fps > 1000 ||
+      config.gop <= 0 || config.gop > 10000 || config.bitrate_kbps <= 0 ||
+      config.bitrate_kbps > 1000000 || config.capacity <= 0 ||
+      config.capacity > 64 || config.reconnect_interval_ms < 0 ||
+      config.reconnect_interval_ms > 600000) {
+    throw std::invalid_argument("invalid stream parameters");
+  }
+  const auto& url = config.url;
+  const bool secure = url.rfind("rtsps://", 0) == 0;
+  const auto host = secure ? 8u : 7u;
+  if ((!secure && url.rfind("rtsp://", 0) != 0) ||
+      url.size() <= host || url.find_first_of("/?#:", host) == host ||
+      url.find_first_of("\r\n\t ") != std::string::npos ||
+      url.find('\0') != std::string::npos ||
+      (config.transport != "tcp" && config.transport != "udp")) {
+    throw std::invalid_argument("invalid RTSP endpoint or transport");
+  }
+  return config;
+}
+
+std::string EncoderChain(const StreamConfig& config) {
   // 仅拼接白名单中的插件及数值，地址通过属性单独设置。
+  const auto& encoder = config.encoder;
+  const auto bitrate = std::to_string(config.bitrate_kbps);
+  const auto gop = std::to_string(config.gop);
   if (encoder == "x264enc") {
     return "video/x-raw,format=I420 ! x264enc tune=zerolatency "
-           "speed-preset=veryfast bitrate=2500 key-int-max=" + std::to_string(fps);
+           "speed-preset=veryfast bitrate=" + bitrate + " key-int-max=" + gop;
   }
   if (encoder == "nvh264enc") {
-    // RTX 使用 NV12 输入。禁用 B 帧和前瞻，关键帧间隔约一秒，单位为帧。
-    return "video/x-raw,format=NV12 ! nvh264enc bitrate=2500 rc-mode=cbr "
-           "zerolatency=true bframes=0 rc-lookahead=0 gop-size=" +
-           std::to_string(fps);
+    // RTX 使用 NV12 输入，禁用 B 帧和前瞻。关键帧间隔单位为帧。
+    return "video/x-raw,format=NV12 ! nvh264enc bitrate=" + bitrate +
+           " rc-mode=cbr zerolatency=true bframes=0 rc-lookahead=0 gop-size=" + gop;
   }
   if (encoder == "mpph264enc" || encoder == "mpph265enc") {
     return "video/x-raw,format=NV12 ! " + encoder;
@@ -133,44 +163,36 @@ class Session {
 }  // namespace
 
 struct Stream::Impl {
-  Impl(const std::string& address, int w, int h, int rate, const std::string& encoder)
-      : url(address), width(w), height(h), fps(rate) {
-    if (w <= 0 || h <= 0 || w % 2 || h % 2 || rate <= 0 ||
-        static_cast<gsize>(w) > (G_MAXINT - 3) / 3 ||
-        GST_ROUND_UP_4(static_cast<gsize>(w) * 3) > G_MAXSIZE / h ||
-        (url.rfind("rtsp://", 0) != 0 && url.rfind("rtsps://", 0) != 0) ||
-        url.find_first_not_of('/', url.find(':') + 1) == std::string::npos ||
-        url.find_first_of("\r\n ") != std::string::npos ||
-        url.find('\0') != std::string::npos) {
-      throw std::invalid_argument("invalid stream parameters");
-    }
+  explicit Impl(const StreamConfig& settings) : config(Validate(settings)) {
     if (!gst_init_check(nullptr, nullptr, nullptr)) {
       throw std::runtime_error("GStreamer initialization failed");
     }
+    const auto& encoder = config.encoder;
     const bool hevc =
         encoder == "hevc_nvenc" || encoder.find("265") != std::string::npos;
     const std::string parser = hevc ? "h265parse" : "h264parse";
-    const auto caps = ",width=" + std::to_string(w) + ",height=" +
-                      std::to_string(h) + ",framerate=" + std::to_string(rate) + "/1";
+    const auto caps = ",width=" + std::to_string(config.width) +
+                      ",height=" + std::to_string(config.height) +
+                      ",framerate=" + std::to_string(config.fps) + "/1";
     std::string chain;
 #ifdef UV_FFMPEG_NVENC
     if (encoder == "h264_nvenc" || encoder == "hevc_nvenc") {
-      nvenc = std::make_unique<NvEncoder>(w, h, rate, hevc);
+      nvenc = std::make_unique<NvEncoder>(config, hevc);
       chain = hevc ? "video/x-h265" : "video/x-h264";
       chain += ",stream-format=byte-stream,alignment=au" + caps;
     }
 #endif
     if (chain.empty()) {
       chain = "video/x-raw,format=BGR" + caps + " ! videoconvert ! " +
-              EncoderChain(encoder, rate);
+              EncoderChain(config);
     }
     description = "appsrc name=frames is-live=true format=time "
                   "block=false max-buffers=2 max-bytes=0 leaky-type=downstream ! " +
                   chain + " ! " + parser +
-                  " config-interval=-1 ! rtspclientsink name=publisher protocols=tcp "
-                  "latency=100 tcp-timeout=3000000";
+                  " config-interval=-1 ! rtspclientsink name=publisher protocols=" +
+                  config.transport + " latency=100 tcp-timeout=3000000";
     // 构造期报告缺失插件；首次收到图像后才连接网络。
-    auto initial = std::make_unique<Session>(description, url);
+    auto initial = std::make_unique<Session>(description, config.url);
     worker = std::thread(&Impl::Run, this, std::move(initial));
   }
 
@@ -184,7 +206,9 @@ struct Stream::Impl {
   }
 
   void Run(std::unique_ptr<Session> session) {
-    auto delay = 1s;
+    const bool backoff = config.reconnect_interval_ms == 0;
+    auto delay = backoff ? 1000ms
+                         : std::chrono::milliseconds(config.reconnect_interval_ms);
     auto started = Clock::now();
     auto next = started;
     bool playing = false;
@@ -203,7 +227,7 @@ struct Stream::Impl {
       }
       // 2. 锁外建立连接与推送，按单调时钟限制实际发送频率。
       try {
-        if (!session) session = std::make_unique<Session>(description, url);
+        if (!session) session = std::make_unique<Session>(description, config.url);
         if (session->Healthy()) {
           if (frame.empty() || session->Full()) continue;
           const bool first = !playing;
@@ -213,22 +237,33 @@ struct Stream::Impl {
           }
           // 从本帧开始时间限速，避免把拷贝耗时重复计入帧间隔。
           const auto submitted = Clock::now();
-          if (playing && session->Submit(Prepare(frame, first), fps)) {
-            next = submitted + std::chrono::nanoseconds(GST_SECOND / fps);
-            if (Clock::now() - started > 10s) delay = 1s;
+          if (playing && session->Submit(Prepare(frame, first), config.fps)) {
+            next = submitted + std::chrono::nanoseconds(GST_SECOND / config.fps);
+            if (backoff && Clock::now() - started > 10s) delay = 1000ms;
             continue;
           }
         }
       } catch (const std::runtime_error&) {
         // 插件重新创建失败也走可中断的退避流程。
       }
-      // 3. 不记录地址或插件原始错误，避免泄露推流凭据。
-      UV_LOG_WARN("RTSP disconnected, retry in {} s", delay.count());
+      // 3. 禁用重连时关闭输入并释放积压帧，后续 Push 不再持有图像。
+      if (!config.reconnect) {
+        std::deque<cv::Mat> discarded;
+        {
+          std::lock_guard<std::mutex> lock(mutex);
+          stopping = true;
+          discarded.swap(queue);
+        }
+        UV_LOG_WARN("RTSP disconnected, reconnect disabled");
+        return;
+      }
+      // 4. 不记录地址或插件原始错误，避免泄露推流凭据。
+      UV_LOG_WARN("RTSP disconnected, retry in {} ms", delay.count());
       session.reset();
       playing = false;
       std::unique_lock<std::mutex> lock(mutex);
       if (ready.wait_for(lock, delay, [&] { return stopping; })) return;
-      delay = std::min(delay * 2, 30s);
+      if (backoff) delay = std::min(delay * 2, 30000ms);
       while (queue.size() > 1) queue.pop_front();
     }
   }
@@ -245,8 +280,7 @@ struct Stream::Impl {
 #ifdef UV_FFMPEG_NVENC
   std::unique_ptr<NvEncoder> nvenc;
 #endif
-  const std::string url;
-  const int width, height, fps;
+  const StreamConfig config;
   std::string description;
   std::mutex mutex;
   std::condition_variable ready;
@@ -255,20 +289,27 @@ struct Stream::Impl {
   std::thread worker;
 };
 
+Stream::Stream(const StreamConfig& config)
+    : impl_(std::make_unique<Impl>(config)) {}
+
 Stream::Stream(const std::string& url, int width, int height, int fps,
                const std::string& encoder)
-    : impl_(std::make_unique<Impl>(url, width, height, fps, encoder)) {}
+    : Stream(StreamConfig{url, width, height, fps, encoder}) {}
 
 Stream::~Stream() = default;
 
 void Stream::Push(cv::Mat bgr) {
-  if (bgr.empty() || bgr.type() != CV_8UC3 || bgr.cols != impl_->width ||
-      bgr.rows != impl_->height) {
+  const auto& config = impl_->config;
+  if (bgr.empty() || bgr.type() != CV_8UC3 || bgr.cols != config.width ||
+      bgr.rows != config.height) {
     throw std::invalid_argument("stream requires matching BGR8 frames");
   }
   {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    if (impl_->queue.size() == 3) impl_->queue.pop_front();
+    if (impl_->stopping) return;
+    if (impl_->queue.size() == static_cast<size_t>(config.capacity)) {
+      impl_->queue.pop_front();
+    }
     impl_->queue.push_back(std::move(bgr));
   }
   impl_->ready.notify_one();

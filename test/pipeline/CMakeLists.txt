@@ -1,4 +1,6 @@
-univision_test(univision_pipeline_test pipeline render_test.cc timing_test.cc)
+univision_test(univision_pipeline_test pipeline
+  render_test.cc timing_test.cc stream_options_test.cc)
+target_link_libraries(univision_pipeline_test PRIVATE yaml-cpp)
 
 option(UNIVISION_TEST_STREAM "Run external RTSP restart test" OFF)
 if(UNIVISION_TEST_STREAM)

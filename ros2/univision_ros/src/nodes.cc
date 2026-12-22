@@ -276,51 +276,86 @@ class VisualizationNode final : public rclcpp::Node {
 
 class StreamNode final : public rclcpp::Node {
  public:
-  explicit StreamNode(const Options& options)
-      : Node("stream_node", options),
-        url_(declare_parameter<std::string>("url", "")),
-        fps_(declare_parameter<int>("fps", 30)),
-        encoder_(declare_parameter<std::string>("encoder", "x264enc")) {
-    input_ = create_subscription<Image>("image_annotated", kImages,
+  explicit StreamNode(const Options& options) : Node("stream_node", options) {
+    const auto source = declare_parameter<std::string>("source", "annotated");
+    config_.url = declare_parameter<std::string>("url", "");
+    config_.encoder = declare_parameter<std::string>("encoder", config_.encoder);
+    config_.width = declare_parameter<int>("width", 0);
+    config_.height = declare_parameter<int>("height", 0);
+    config_.fps = declare_parameter<int>("fps", 30);
+    config_.bitrate_kbps = declare_parameter<int>(
+        "bitrate_kbps", config_.bitrate_kbps);
+    config_.gop = declare_parameter<int>("gop", config_.gop);
+    config_.capacity = declare_parameter<int>("capacity", config_.capacity);
+    config_.transport = declare_parameter<std::string>(
+        "transport", config_.transport);
+    config_.reconnect = declare_parameter<bool>("reconnect", config_.reconnect);
+    config_.reconnect_interval_ms = declare_parameter<int>(
+        "reconnect_interval_ms", config_.reconnect_interval_ms);
+    if (source != "raw" && source != "annotated") {
+      throw std::invalid_argument("Stream source must be raw or annotated");
+    }
+    // 宽高均为零时跟随输入，指定输出尺寸时必须成对传入。
+    if (config_.width < 0 || config_.height < 0 ||
+        (config_.width == 0) != (config_.height == 0) ||
+        config_.reconnect_interval_ms < 0) {
+      throw std::invalid_argument("Invalid stream dimensions or retry interval");
+    }
+    const char* topic = source == "raw" ? "image_raw" : "image_annotated";
+    input_ = create_subscription<Image>(topic, kImages,
         [this](const Image& image) { Submit(image); });
   }
 
  private:
   void Submit(const Image& image) {
     // 1. 退避期间直接丢帧，不阻塞其他组件或积压旧图。
-    if (!Valid(image) || Clock::now() < retry_at_) return;
+    if (!Valid(image) || (failed_ && !config_.reconnect) ||
+        Clock::now() < retry_at_) return;
     try {
-      // 2. 尺寸改变时重新协商编码管线，底层异步网络重连由 Stream 负责。
-      if (!stream_ || image.width != width_ || image.height != height_) {
+      // 2. 只有编码输出尺寸改变才重新协商，底层异步网络重连由 Stream 负责。
+      const cv::Size target = config_.width ? cv::Size(config_.width, config_.height)
+                                            : cv::Size(image.width, image.height);
+      if (!stream_ || target != output_) {
         stream_.reset();
-        stream_ = std::make_unique<pipeline::Stream>(
-            url_, image.width, image.height, fps_, encoder_);
-        width_ = image.width;
-        height_ = image.height;
+        auto resolved = config_;
+        resolved.width = target.width;
+        resolved.height = target.height;
+        stream_ = std::make_unique<pipeline::Stream>(resolved);
+        output_ = target;
       }
+      // 3. 图像借用 ROS 消息内存，推流队列异步消费，必须拥有独立副本。
       cv::Mat view(image.height, image.width, CV_8UC3,
                    const_cast<uint8_t*>(image.data.data()), image.step);
-      stream_->Push(view.clone());
+      cv::Mat frame;
+      if (view.size() == output_) {
+        frame = view.clone();
+      } else {
+        cv::resize(view, frame, output_);
+      }
+      stream_->Push(std::move(frame));
       if (failed_) RCLCPP_INFO(get_logger(), "Stream submission resumed");
       failed_ = false;
       delay_ = 1s;
     } catch (const std::exception&) {
-      // 3. 错误不得逃出 executor 回调，避免泄露可能包含凭据的 URL。
-      RCLCPP_WARN(get_logger(), "Stream %s failed at %ux%u; retry in %ld s",
-                  stream_ ? "submission" : "initialization",
-                  image.width, image.height, static_cast<long>(delay_.count()));
+      // 4. 不将异常传播到执行器，也不记录可能含凭据的地址。
+      const char* stage = stream_ ? "submission" : "initialization";
       stream_.reset();
       failed_ = true;
-      retry_at_ = Clock::now() + delay_;
+      if (!config_.reconnect) {
+        RCLCPP_ERROR(get_logger(), "Stream %s failed, retry disabled", stage);
+        return;
+      }
+      const auto fixed = std::chrono::milliseconds(config_.reconnect_interval_ms);
+      const auto delay = fixed.count() ? fixed : delay_;
+      RCLCPP_WARN(get_logger(), "Stream %s failed at %ux%u, retry in %ld ms",
+                  stage, image.width, image.height, static_cast<long>(delay.count()));
+      retry_at_ = Clock::now() + delay;
       delay_ = std::min(delay_ * 2, 30s);
     }
   }
 
-  const std::string url_;
-  const int fps_;
-  const std::string encoder_;
-  uint32_t width_ = 0;
-  uint32_t height_ = 0;
+  pipeline::StreamConfig config_;
+  cv::Size output_;
   bool failed_ = false;
   Clock::time_point retry_at_{};
   std::chrono::seconds delay_{1};

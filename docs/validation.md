@@ -91,3 +91,9 @@ Linux amd64 的 univision:ros2-amd64 容器断网运行。模拟 ICamera 交付�
 ## UV-010 · 采集统计工具
 
 在 univision:dev-cpu-amd64 的无硬件 SDK 配置下，9 项 CTest 通过。模拟序列覆盖 32 位驱动序号回绕、缺帧、重连、不同相机、重复与乱序输入。以 /dev/null 验证无效设备报错退出。上述结果不覆盖[实体设备长测](wiki/camera-soak.md)。
+
+## A5 · 独立编码参数回归
+
+使用 `UNIVISION_TEST_ENCODERS=x264enc,h264_nvenc,hevc_nvenc bash test/pipeline/rtsp_restart.sh`，同一客户端与 MediaMTX 容器依次运行六组。720p 配置 1800 kbit/s、GOP 10、容量 2、重试 500 ms，1080p 通过原构造接口配置 GOP 15。三种编码器重启前后均解码到各三张序号递增的合成帧。每段按两个 GOP 测量，PTS 严格递增，14.9318–14.9854 FPS。
+
+H.264 NVENC 的 720p 断连期间出现一次 GLib-GIO 套接字及输出流断言，随后恢复并通过序号检查。原因尚未确认。未验证实际码率、UDP 传输及板端编码。双路配置解析、冲突拒绝、旧配置兼容在 CPU 和 RTX 测试中通过。

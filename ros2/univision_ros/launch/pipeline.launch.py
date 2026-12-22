@@ -7,6 +7,21 @@ from launch_ros.actions import ComposableNodeContainer, Node
 from launch_ros.descriptions import ComposableNode
 from launch_ros.parameter_descriptions import ParameterValue
 
+# 用 stream_ 前缀区分相机和编码参数，url 沿用既有启动接口。
+_STREAM_DEFAULTS = {
+    'source': 'annotated',
+    'width': 0,
+    'height': 0,
+    'fps': 30,
+    'encoder': 'x264enc',
+    'bitrate_kbps': 2500,
+    'gop': 0,
+    'capacity': 3,
+    'transport': 'tcp',
+    'reconnect': True,
+    'reconnect_interval_ms': 0,
+}
+
 
 def _nodes(context):
     """Keep parameters identical across deployment modes."""
@@ -35,7 +50,11 @@ def _nodes(context):
         'Diagnostics': {},
     }
     if value('url'):
-        params['Stream'] = {'url': value('url')}
+        stream = {
+            key: ParameterValue(value('stream_' + key), value_type=type(default))
+            for key, default in _STREAM_DEFAULTS.items()
+        }
+        params['Stream'] = {'url': value('url'), **stream}
 
     if value('mode') == 'process':
         return [
@@ -79,6 +98,8 @@ def generate_launch_description():
         'preview_ms': '0',
         'rules': 'events: []',
         'url': '',
+        **{'stream_' + key: str(default).lower()
+           for key, default in _STREAM_DEFAULTS.items()},
     }
     return LaunchDescription([
         DeclareLaunchArgument('model'),

@@ -18,9 +18,11 @@
 #include "univision/common/concurrency/bounded_queue.h"
 #include "univision/common/log/log.h"
 #include "univision/inference/detector.h"
+#include "univision/inference/opencv.h"
 #include "univision/pipeline/diagnostics/window.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
+#include "univision/pipeline/stream/options.h"
 #include "univision/pipeline/visualization/options.h"
 
 namespace uniice::vision::pipeline {
@@ -63,10 +65,9 @@ class Channel {
     auto status = detector_.Load(node["backend"].as<std::string>("onnx"),
                                  node["model"].as<std::string>(), score, iou);
     if (!status.ok()) throw std::invalid_argument("model load failed");
-    if (node["rtsp"]) {
-      stream_ = std::make_unique<Stream>(
-          node["rtsp"].as<std::string>(), camera_.width, camera_.height,
-          camera_.fps, node["encoder"].as<std::string>("x264enc"));
+    for (const auto& output : ReadStreams(node, camera_.width, camera_.height, camera_.fps)) {
+      outputs_.push_back({output.source, {output.config.width, output.config.height},
+                          std::make_unique<Stream>(output.config)});
     }
     snapshot_ = node["snapshot"].as<std::string>("");
   }
@@ -120,7 +121,7 @@ class Channel {
                key.camera_id, key.session_id, key.sequence, key.timestamp_ns,
                static_cast<int>(key.clock_domain), event.rule_id, event.track_id);
     }
-    if (stream_ || !snapshot_.empty()) Publish(frame, result, received);
+    if (!outputs_.empty() || !snapshot_.empty()) Publish(frame, result, received);
     // 3. 输出完成指应用提交完毕。网络和解码耗时由客户端另测。
     const auto delivered = Clock::now();
     if (!timing_.Record({received, begin, detected, delivered})) {
@@ -134,17 +135,27 @@ class Channel {
 
   void Publish(const core::ImageFrame& frame, const analytics::Result& result,
                Clock::time_point received) {
-    const double latency_ms =
-        std::chrono::duration<double, std::milli>(Clock::now() - received).count();
-    auto output = Render(frame, result.tracks, engine_.regions(), render_,
-                         {timing_.Fps(), latency_ms, result.events});
+    // 1. 快照和带框推流共享一次绘制，原图推流使用独立画布。
+    cv::Mat annotated;
+    auto draw = [&]() -> const cv::Mat& {
+      if (annotated.empty()) {
+        const double latency = std::chrono::duration<double, std::milli>(
+            Clock::now() - received).count();
+        annotated = Render(frame, result.tracks, engine_.regions(), render_,
+                           {timing_.Fps(), latency, result.events});
+      }
+      return annotated;
+    };
     if (!snapshot_.empty()) {
-      if (!cv::imwrite(snapshot_, output)) throw std::runtime_error("snapshot failed");
+      if (!cv::imwrite(snapshot_, draw())) throw std::runtime_error("snapshot failed");
       snapshot_.clear();
     }
-    if (stream_) {
-      cv::resize(output, output, cv::Size(camera_.width, camera_.height));
-      stream_->Push(std::move(output));
+    // 2. 各路单独缩放，交给异步队列后不得再修改图像。
+    for (const auto& output : outputs_) {
+      cv::Mat image = output.source == StreamSource::kRaw
+                          ? inference::CopyBgr(frame) : draw();
+      if (image.size() != output.size) cv::resize(image, image, output.size);
+      output.stream->Push(std::move(image));
     }
   }
 
@@ -205,7 +216,12 @@ class Channel {
   Clock::time_point last_report_{};
   analytics::Engine engine_;
   inference::Detector detector_;
-  std::unique_ptr<Stream> stream_;
+  struct Output {
+    StreamSource source;
+    cv::Size size;
+    std::unique_ptr<Stream> stream;
+  };
+  std::vector<Output> outputs_;
   std::atomic<uint64_t> evicted_{0};
   uint64_t rejected_ = 0;
   uint64_t processed_ = 0;
