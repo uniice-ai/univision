@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>UniVision ROS 2 Humble adapter</description>
   <maintainer email="maintainer@example.invalid">UniVision contributors</maintainer>
-  <license>TODO</license>
+  <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
