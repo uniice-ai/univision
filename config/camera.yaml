@@ -9,5 +9,8 @@ channels:
     height: 480
     fps: 30
     format: yuyv
+    # 按设备支持的范围选填，省略时不写入对应控制项。
+    # exposure_100us: 50
+    # gain: 0
     backend: onnx
     model: model/yolov8n.onnx

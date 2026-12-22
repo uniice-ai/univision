@@ -101,3 +101,19 @@ streams:
 在单条事件的 id、name 同级可选填 `event_type` 和 `severity`，两者均接受 0 到 255 的整数，缺省为 0，表示未指定。具体编号由业务方约定。仅对关联轨迹的事件保存最近一次有效检测的类别和置信度。纯计数事件不虚构轨迹或类别。
 
 在 rules 下声明 `classes: {person: 0}` 后，类别 0 的事件携带 person。没有映射时使用十进制类别编号，同一编号配置多个名称时使用第一个名称。C++ Event 增加字段后须重新编译依赖它的库和调用方。ROS 2 消息定义保持不变。
+
+## 曝光与增益
+
+在 [camera.yaml](../../config/camera.yaml) 的设备通道中，控制参数与 fps 同级。以下值仅说明单位，实际范围和步长取决于相机。
+
+```yaml
+channels:
+  - id: 0
+    source: {type: device, path: /dev/video0}
+    exposure_100us: 50
+    gain: 0
+    backend: onnx
+    model: model/yolov8n.onnx
+```
+
+50 表示手动曝光 5 毫秒。gain 使用驱动单位，0 会写入设备。未设置的控制项保持设备状态。参数在打开和重连时应用，关闭时不主动还原。请勿在图片或视频输入中指定这两个字段。

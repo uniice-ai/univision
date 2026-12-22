@@ -18,6 +18,7 @@
 #include "univision/common/log/log.h"
 #include "univision/detection/detector.h"
 #include "univision/image/opencv.h"
+#include "univision/pipeline/camera_options.h"
 #include "univision/pipeline/diagnostics/window.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
@@ -67,10 +68,11 @@ class Channel {
     // 2. 在启动任何通道前预读离线输入，避免其他通道已输出才发现空目录。
     if (type == "device") {
       camera_.device = path;
-      const auto format = node["format"].as<std::string>("yuyv");
-      if (format == "mjpeg") camera_.format = core::PixelFormat::kMjpeg;
-      else if (format != "yuyv") throw std::invalid_argument("invalid format");
+      internal::ReadDeviceOptions(node, camera_);
     } else {
+      if (node["exposure_100us"] || node["gain"]) {
+        throw std::invalid_argument("camera controls require device input");
+      }
       using Kind = camera::ReplayKind;
       Kind kind = Kind::kAuto;
       if (type == "image") kind = Kind::kImage;

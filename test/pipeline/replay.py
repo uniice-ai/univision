@@ -88,6 +88,8 @@ def verify(binary, root, backend):
             'seq=2 detections=5 tracks=4' not in output):
         raise RuntimeError(output)
     run(binary, header + directory + '    device: /dev/video0\n', False)
+    for setting in ("gain: 0", "exposure_100us: 50"):
+        run(binary, header + directory + "    " + setting + "\n", False)
     run(binary, header + directory.replace('directory', 'invalid'), False)
     run(binary, header + directory.replace('path: images', 'path: absent'), False)
 
