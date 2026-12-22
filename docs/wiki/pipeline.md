@@ -31,7 +31,7 @@
 | width、height、fps | 默认 640、480、30。相机按声明采集，视频推流按声明尺寸缩放 |
 | backend、model | onnx、tensorrt 或 rknn，文件路径相对运行目录 |
 | score_threshold、iou_threshold | 最低检测分数及同类别 NMS 的 IoU 阈值，范围 [0,1]，缺省 0.25 和 0.45 |
-| snapshot | 可选，只写首张带框图片。多通道使用不同输出文件 |
+| snapshot | 可选，只尝试写首张带框图片。失败时记录 snapshot failed 并继续感知，不重试。多通道使用不同输出文件 |
 | rtsp、encoder | 可选，推送到独立服务。默认 x264enc，还支持 nvh264enc、nvv4l2h264enc、nvv4l2h265enc、mpph264enc 和 mpph265enc，取决于已安装插件 |
 | rules | 内嵌规则。省略时无事件。区域使用原图坐标 |
 

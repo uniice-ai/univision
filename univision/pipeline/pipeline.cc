@@ -169,16 +169,33 @@ class Channel {
       }
       return annotated;
     };
+    // 2. 快照只尝试一次。OpenCV 在文件无法写入时可能返回 false，
+    //    在找不到编码器时则抛出异常，两者都不能中止感知。
     if (!snapshot_.empty()) {
-      if (!cv::imwrite(snapshot_, draw())) throw std::runtime_error("snapshot failed");
+      bool saved = false;
+      try {
+        saved = cv::imwrite(snapshot_, draw());
+      } catch (const std::exception&) {
+        // 统一在下方记录，避免输出包含本地路径的插件异常。
+      }
       snapshot_.clear();
+      if (!saved) LOG_WARN("camera={} snapshot failed", camera_.camera_id);
     }
-    // 2. 各路单独缩放，交给异步队列后不得再修改图像。
-    for (const auto& output : outputs_) {
-      cv::Mat image = output.source == StreamSource::kRaw
-                          ? image::CopyBgr(frame) : draw();
-      if (image.size() != output.size) cv::resize(image, image, output.size);
-      output.stream->Push(std::move(image));
+    // 3. 每路独立处理。丢弃准备失败的帧，下一帧重试，连续失败只告警一次。
+    for (auto& output : outputs_) {
+      try {
+        cv::Mat image = output.source == StreamSource::kRaw
+                            ? image::CopyBgr(frame) : draw();
+        if (image.size() != output.size) cv::resize(image, image, output.size);
+        output.stream->Push(std::move(image));
+        output.failed = false;
+      } catch (const std::exception&) {
+        if (!output.failed) {
+          LOG_WARN("camera={} stream={} frame preparation failed", camera_.camera_id,
+                   output.source == StreamSource::kRaw ? "raw" : "annotated");
+          output.failed = true;
+        }
+      }
     }
   }
 
@@ -225,6 +242,7 @@ class Channel {
     StreamSource source;
     cv::Size size;
     std::unique_ptr<Stream> stream;
+    bool failed = false;
   };
   std::vector<Output> outputs_;
   std::atomic<uint64_t> evicted_{0};

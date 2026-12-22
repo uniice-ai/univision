@@ -20,6 +20,7 @@ channels:
     source: {type: directory, path: $work/images}
     model: model/yolov8n.onnx
     backend: onnx
+    snapshot: $work/absent/first.jpg
     streams:
       - source: raw
         encoder: &encoder {backend: $encoder, codec: $codec, width: 810, height: 1080, fps: 15, gop: 10}
@@ -73,3 +74,4 @@ wait "$publisher"
 trap - EXIT
 grep -v 'detect_us=' "$log"
 grep -q 'processed=[1-9][0-9]* dropped=0$' "$log"
+grep -q "camera=0 snapshot failed" "$log"
