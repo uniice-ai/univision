@@ -19,6 +19,8 @@ class DisconnectingSource final : public internal::Source {
  public:
   core::Status Configure(const CameraConfig& config) override {
     id_ = config.camera_id;
+    ++configurations;
+    last_config = config;
     return {};
   }
   bool StreamOn() override {
@@ -36,11 +38,38 @@ class DisconnectingSource final : public internal::Source {
     return true;
   }
   void Reset() override { available_ = false; }
+  // 只在控制线程 Stop 并回收采集线程后读取。
+  int configurations = 0;
+  CameraConfig last_config;
 
  private:
   std::uint32_t id_ = 0;
   bool available_ = false;
 };
+
+TEST(CameraTest, ReapplyRequestedControlsOnReconnect) {
+  std::promise<void> resumed;
+  auto ready = resumed.get_future();
+  auto source = std::make_unique<DisconnectingSource>();
+  auto* observer = source.get();
+  auto camera = internal::MakeCamera(std::move(source));
+  CameraConfig request;
+  request.exposure_100us = 0;
+  EXPECT_FALSE(camera->Open(request).ok());
+  EXPECT_EQ(observer->configurations, 0);
+
+  request.exposure_100us = 50;
+  request.gain = 0;
+  ASSERT_TRUE(camera->Open(request).ok());
+  ASSERT_TRUE(camera->Start([&](auto frame) {
+    if (frame->key.session_id == 2) resumed.set_value();
+  }).ok());
+  EXPECT_EQ(ready.wait_for(3s), std::future_status::ready);
+  ASSERT_TRUE(camera->Stop().ok());
+  EXPECT_GE(observer->configurations, 2);
+  EXPECT_EQ(observer->last_config.exposure_100us, 50);
+  EXPECT_EQ(observer->last_config.gain, 0);
+}
 
 TEST(CameraTest, RejectsBadStateAndInvalidFormat) {
   auto camera = MakeV4L2Camera();

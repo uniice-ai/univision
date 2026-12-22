@@ -20,7 +20,8 @@ class Camera final : public ICamera {
 
   Status Open(const CameraConfig& config) override {
     if (state_ != CameraStatus::kClosed || config.device.empty() ||
-        !config.width || !config.height || !config.fps) {
+        !config.width || !config.height || !config.fps ||
+        (config.exposure_100us && *config.exposure_100us <= 0)) {
       return {ErrorCode::kInvalidConfig, "Invalid camera configuration or state"};
     }
     config_ = config;

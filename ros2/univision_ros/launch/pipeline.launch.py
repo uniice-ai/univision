@@ -51,6 +51,11 @@ def _nodes(context):
         },
         'Diagnostics': {},
     }
+    # 空字符串表示不调整设备，显式传入的零增益必须保留。
+    for key in ('exposure_100us', 'gain'):
+        control = value(key)
+        if control:
+            params['Camera'][key] = int(control)
     if value('url'):
         stream = {
             key: ParameterValue(value('stream_' + key), value_type=type(default))
@@ -91,6 +96,8 @@ def generate_launch_description():
         'height': '480',
         'fps': '30',
         'format': 'yuyv',
+        'exposure_100us': '',
+        'gain': '',
         'camera_id': '0',
         'frame_id': 'front_optical',
         'camera_info_url': '',
