@@ -34,3 +34,5 @@
 /third_libs/**/*.pfx
 /third_libs/**/*.p12
 /third_libs/**/*.key
+
+__pycache__/
