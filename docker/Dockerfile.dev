@@ -3,7 +3,7 @@ FROM debian:12.10-slim
 RUN rm -f /etc/apt/sources.list.d/debian.sources && \
     echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20250401T000000Z/ bookworm main' > /etc/apt/sources.list && \
     apt-get update && apt-get install -y --no-install-recommends \
-      build-essential cmake ninja-build gdb libfmt-dev libspdlog-dev \
+      build-essential cmake ninja-build gdb git libfmt-dev libspdlog-dev \
       libyaml-cpp-dev libgtest-dev libbenchmark-dev && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace

@@ -5,6 +5,15 @@ endif()
 if(UNIVISION_BUILD_TESTS)
   univision_test(univision_log_test log common/log/log_test.cc common/log/macro_test.cc)
   if(NOT UNIVISION_LOG_ONLY)
+    if(TARGET univision)
+      foreach(flag IN ITEMS -v --version)
+        add_test(NAME univision${flag} COMMAND univision "${flag}")
+        set_tests_properties(univision${flag} PROPERTIES
+          PASS_REGULAR_EXPRESSION "version +: v[0-9]+[.][0-9]+[.][0-9]+.*commit_time +: .*commit +: .*md5 +: [0-9a-f]+"
+          FAIL_REGULAR_EXPRESSION "UniVision started;fault_code="
+          TIMEOUT 10)
+      endforeach()
+    endif()
     univision_test(univision_fault_test fault
       common/fault/fault_code_test.cc common/fault/fault_log_test.cc)
     univision_test(univision_config_test config common/config/config_test.cc)

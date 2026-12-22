@@ -1,6 +1,12 @@
 # univision
 An open-source, cross-platform embedded vision framework for real-time camera acquisition, AI inference, object tracking and intelligent event detection.
 
+## 查看版本
+
+在开发容器的仓库根目录使用 `./deploy/univision/bin/univision -v`，在发布容器中使用 `./bin/univision -v`。也支持 `--version`。查询直接输出产品版本、提交时间、提交号及可执行文件 MD5。提交信息缺失时显示 `unknown`。
+
+产品版本统一在 [univision/version/version.h](univision/version/version.h) 维护。发布前按[版本管理说明](univision/version/README.md)刷新主仓快照。
+
 ## 仓库布局
 
 | 目录 | 职责 |

@@ -8,6 +8,8 @@
 
 ### 新增
 
+- 主程序支持 `-v` 和 `--version`，版本定义与提交快照管理集中到 [univision/version](univision/version/README.md)。发布镜像允许直接传入版本选项。见 [REQ-0005](docs/req/REQ-0005.md)、[DES-0005](docs/design/DES-0005.md)，待运行验证。
+
 - 独立日志目标、配置及统计接口，参见 [REQ-0002](docs/req/REQ-0002.md) 和 [DES-0002](docs/design/DES-0002.md)。
 - 统一故障记录接口与[故障码表](docs/wiki/fault_codes.md)，覆盖完整示例的配置、日志初始化、目录降级和关闭后统计，参见 [REQ-0003](docs/req/REQ-0003.md) 和 [DES-0003](docs/design/DES-0003.md)。两项均待构建与运行验证。
 

@@ -3,3 +3,5 @@
 /univsion_test/
 /logs/
 /temp_logs/
+/univision/version/version_info.cmake
+/univision/version/version_info.cmake.tmp.*

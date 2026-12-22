@@ -51,6 +51,10 @@ ByteTrack 为算法参考，Ultralytics 为训练与导出参考。其他参考�
 [独立日志](../design/DES-0002.md)使用 C++17、spdlog 和 fmt，应用层另用 yaml-cpp。[故障记录](../design/DES-0003.md)依赖日志目标，无新增第三方运行库。仅日志构建排除 fault。以下为配置静态记录，未执行构建或部署。
 
 - [Compose](../../docker/compose.yaml) 以主仓根为上下文，平台 linux/amd64。统一镜像名 univision。开发容器 univision_dev 与测试容器 univision_test 共享 univision:dev，将仓库挂到 /workspace。编译中间目录为 build，测试临时目录按项目约定写作 univsion_test，编译产物统一输出至 deploy/univision/，测试、示例和基准程序位于其 test/ 子目录。
-- [开发镜像](../../docker/Dockerfile.dev) 使用 debian:12.10-slim 和 Debian bookworm 快照 20250401T000000Z。构建及调试工具为 build-essential、cmake、ninja-build、gdb，开发包为 libfmt-dev、libspdlog-dev、libyaml-cpp-dev、libgtest-dev、libbenchmark-dev。测试服务通过 CTest 读取 build，要求发现测试。
+- [开发镜像](../../docker/Dockerfile.dev) 使用 debian:12.10-slim 和 Debian bookworm 快照 20250401T000000Z。构建及调试工具为 build-essential、cmake、ninja-build、gdb、git，开发包为 libfmt-dev、libspdlog-dev、libyaml-cpp-dev、libgtest-dev、libbenchmark-dev。测试服务通过 CTest 读取 build，要求发现测试。
 - [发布镜像](../../docker/Dockerfile.runtime) 基于开发阶段编译，从同一 Debian 基础版本与快照取得 libfmt9、libspdlog1.10、libyaml-cpp0.7。univision_release 使用 univision:release，仅复制 bin、lib、config，在 /deploy/univision 下以非特权用户启动 bin/univision，读取 config/univision.yaml。核对主程序退出状态、日志文件和标准错误后方可判断结果。
 - 镜像摘要、实际解析包版本和设备端部署证据仍待补充。上述容器配置不代表其他架构或 ROS 2 已验证。
+
+## 版本信息
+
+[版本模块](../../univision/version/README.md) 随主仓维护，采用目录内的 MIT 许可。开发镜像中 Bash、Git 和基础命令行工具供手动生成快照使用。CMake 仅依赖源码和可选快照，发布阶段不复制 Git 仓库。主程序静态链接版本组件，文件摘要查询依赖 Linux /proc/self/exe。发布镜像入口固定为 ./bin/univision，默认配置路径可由 -v 替换。

@@ -21,6 +21,7 @@ if(PROJECT_IS_TOP_LEVEL OR UNIVISION_BUILD_EXAMPLES)
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
+  add_subdirectory(version)
   add_executable(univision main.cc)
-  target_link_libraries(univision PRIVATE univision_app)
+  target_link_libraries(univision PRIVATE univision_app univision::version)
 endif()

@@ -9,3 +9,6 @@
 !test/**
 !config/
 !config/univision.yaml
+**/.git
+**/.git/**
+**/version_info.cmake.tmp.*

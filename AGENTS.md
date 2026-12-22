@@ -29,6 +29,8 @@ UniVision 是开源、跨平台的嵌入式视觉框架，目标见 [README](REA
 
 ## 1. 仓库概览（Repository Overview）
 
+产品版本唯一维护位置为 [univision/version/version.h](univision/version/version.h)，含主、次、补丁及预发布后缀。发版和版本查询遵循[版本模块说明](univision/version/README.md)。生成的提交信息快照不纳入 Git。
+
 当前主程序入口位于 `univision/main.cc`，公共组件在 `univision/common/`。需求与设计见 [文档入口](docs/README.md)，任务与变更分别见 [TODO](TODO.md) 和 [CHANGELOG](CHANGELOG.md)。
 
 ## 2. 架构（Architecture）
