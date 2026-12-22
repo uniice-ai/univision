@@ -3,13 +3,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 image=${UNIVISION_TEST_IMAGE:-univision:dev-cpu-amd64}
-encoder=${UNIVISION_TEST_ENCODER:-x264enc}
+# 可批量传入 UNIVISION_TEST_ENCODERS=x264enc,h264_nvenc,hevc_nvenc。
+batch=${UNIVISION_TEST_ENCODERS:-${UNIVISION_TEST_ENCODER:-x264enc}}
+read -r -a encoders <<< "${batch//,/ }"
+if (( ${#encoders[@]} == 0 )); then echo "Missing encoder" >&2; exit 2; fi
 options=()
-case "$encoder" in
-  x264enc) ;;
-  nvh264enc|h264_nvenc|hevc_nvenc) options=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=compute,video,utility) ;;
-  *) echo "Use x264enc, nvh264enc, h264_nvenc or hevc_nvenc" >&2; exit 2 ;;
-esac
+declare -A seen=()
+for encoder in "${encoders[@]}"; do
+  case "$encoder" in
+    x264enc) ;;
+    nvh264enc|h264_nvenc|hevc_nvenc)
+      options=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=compute,video,utility) ;;
+    *) echo "Use x264enc, nvh264enc, h264_nvenc or hevc_nvenc" >&2; exit 2 ;;
+  esac
+  if [[ -n ${seen[$encoder]:-} ]]; then echo "Duplicate encoder: $encoder" >&2; exit 2; fi
+  seen[$encoder]=1
+done
 media_image=bluenviron/mediamtx@sha256:59e43552f3be43695b70c19424dc2a42fcec18075f88d91561a24ac5d70a586c
 network=
 server=
@@ -30,7 +39,8 @@ server=$(docker run -d --network "$network" --network-alias media \
   --name univision_test_mediamtx_amd64 "$media_image")
 
 wait_marker() {
-  for ((i=0; i<60; ++i)); do
+  local i
+  for ((i=0; i<120; ++i)); do
     if docker logs "$client" 2>&1 | grep -Fx "$1"; then return; fi
     if [[ $(docker inspect -f '{{.State.Running}}' "$client") != true ]]; then break; fi
     sleep 1
@@ -39,28 +49,35 @@ wait_marker() {
   return 1
 }
 
-for height in 720 1080; do
-  # 工作区只读，测试程序与插件缓存均位于临时容器内。
-  client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
-    "${options[@]}" -e "UNIVISION_TEST_ENCODER=$encoder" \
+# 1. 工作区只读。整个批次共用同一客户端容器，只编译一次测试程序。
+client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
+    "${options[@]}" \
     -u "$(id -u):$(id -g)" -v "$PWD:/workspace:ro" -w /workspace \
     -e HOME=/tmp -e UNIVISION_TEST_MEDIAMTX_HOST=media \
     -e 'OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp' \
-    -e "GTEST_FILTER=*/Height$height" "$image" bash -ec '
+    "$image" bash -ec '
       source scripts/rtx_env.sh
       export LD_LIBRARY_PATH="$PWD/deploy/univision/lib:$PWD/build/sdk/onnxruntime-linux-x64-1.20.1/lib:$LD_LIBRARY_PATH"
       g++ -std=c++17 -I. test/pipeline/stream_test.cc -o /tmp/stream_test \
         -Ldeploy/univision/lib -lunivision_pipeline $(pkg-config --libs --cflags opencv4 libavformat libavcodec libavutil) \
         -lgtest_main -lgtest -pthread
-      exec timeout 120 /tmp/stream_test
-    ')
-  wait_marker UNIVISION_RESTART_READY
-  docker stop -t 2 "$server" >/dev/null
-  wait_marker UNIVISION_SERVER_DOWN
-  docker start "$server" >/dev/null
-  status=$(docker wait "$client")
-  if [[ $status != 0 ]]; then exit 1; fi
-  docker logs "$client"
-  docker rm "$client" >/dev/null
-  client=
+      for encoder in "$@"; do
+        export UNIVISION_TEST_ENCODER="$encoder"
+        timeout 240 /tmp/stream_test --gtest_fail_fast
+      done
+    ' stream-batch "${encoders[@]}")
+
+# 2. 每个用例独立重启同一服务。带编码器和高度的标记避免命中历史日志。
+for encoder in "${encoders[@]}"; do
+  for height in 720 1080; do
+    id="${encoder}_$height"
+    wait_marker "UNIVISION_RESTART_READY $id"
+    docker stop -t 2 "$server" >/dev/null
+    wait_marker "UNIVISION_SERVER_DOWN $id"
+    docker start "$server" >/dev/null
+  done
 done
+
+# 3. 等待最后一个用例完成重连后的序号、PTS 和 GOP 检查。
+status=$(docker wait "$client")
+if [[ $status != 0 ]]; then exit 1; fi

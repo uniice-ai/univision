@@ -1,13 +1,13 @@
-#include "univision/inference/detector.h"
+#include "univision/detection/detector.h"
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
+#include <exception>
 #include <utility>
 
-#include "univision/inference/image.h"
+#include "univision/image/image.h"
 
-namespace uniice::vision::inference {
+namespace uniice::vision::detection {
 namespace {
 using core::Detection;
 using core::ErrorCode;
@@ -34,49 +34,30 @@ void Suppress(std::vector<Detection>* boxes, float threshold) {
 }
 }  // namespace
 
-std::size_t Elements(const Shape& shape) {
-  constexpr std::size_t kMaxElements = 64 * 1024 * 1024;
-  std::size_t total = 1;
-  for (auto dim : shape) {
-    if (dim <= 0 || static_cast<std::uint64_t>(dim) > kMaxElements / total) {
-      throw std::invalid_argument("invalid or oversized static tensor");
-    }
-    total *= dim;
-  }
-  return total;
-}
-
 core::Status Detector::Load(const std::string& backend, const std::string& model,
                             float score, float iou) {
   if (model.empty()) return {ErrorCode::kInvalidConfig, "empty model path"};
   try {
-#ifdef UV_ONNX
-    if (backend == "onnx") return Configure(LoadOnnx(model), score, iou);
-#endif
-#ifdef UV_TENSORRT
-    if (backend == "tensorrt") return Configure(LoadTensorRt(model), score, iou);
-#endif
-#ifdef UV_RKNN
-    if (backend == "rknn") return Configure(LoadRknn(model), score, iou);
-#endif
-    (void)score;
-    (void)iou;
-    return {ErrorCode::kInvalidConfig, "unavailable backend: " + backend};
+    auto engine = inference::LoadEngine(backend, model);
+    if (!engine) {
+      return {ErrorCode::kInvalidConfig, "unavailable backend: " + backend};
+    }
+    return Configure(std::move(engine), score, iou);
   } catch (const std::exception& e) {
     return {ErrorCode::kIoError, e.what()};
   }
 }
 
-core::Status Detector::Configure(std::unique_ptr<Engine> engine, float score,
-                                 float iou) {
+core::Status Detector::Configure(std::unique_ptr<inference::Engine> engine,
+                                 float score, float iou) {
   try {
     if (!engine || !(score >= 0 && score <= 1 && iou >= 0 && iou <= 1)) {
       return {ErrorCode::kInvalidConfig, "invalid engine or thresholds"};
     }
     const auto in = engine->InputShape();
     const auto out = engine->OutputShape();
-    Elements(in);
-    Elements(out);
+    inference::Elements(in);
+    inference::Elements(out);
     if (in.size() != 4 || in[0] != 1 || in[1] != 3 || out.size() != 3 ||
         out[0] != 1 || out[1] <= 4 || out[1] > 4096) {
       return {ErrorCode::kInvalidConfig, "expected [1,3,H,W] and [1,4+C,N]"};
@@ -101,17 +82,17 @@ core::Status Detector::Detect(const core::ImageFrame& frame,
   if (!engine_) return {ErrorCode::kInvalidConfig, "model not loaded"};
   try {
     // 1. 等比填充并执行同步推理，先校验输出再访问各通道。
-    const auto image = Prepare(frame, width_, height_);
-    const auto data = engine_->Run(image.rgb);
+    const auto input = image::Prepare(frame, width_, height_);
+    const auto data = engine_->Run(input.rgb);
     if (data.size() != static_cast<std::size_t>(classes_ + 4) * anchors_) {
       return {ErrorCode::kIoError, "unexpected output size"};
     }
     // 2. 从中心坐标恢复原图边界。填充区内的框裁剪后丢弃。
     const auto x = [&](float v) {
-      return std::clamp((v - image.left) / image.width, 0.f, 1.f) * frame.width;
+      return std::clamp((v - input.left) / input.width, 0.f, 1.f) * frame.width;
     };
     const auto y = [&](float v) {
-      return std::clamp((v - image.top) / image.height, 0.f, 1.f) * frame.height;
+      return std::clamp((v - input.top) / input.height, 0.f, 1.f) * frame.height;
     };
     std::vector<Detection> boxes;
     for (int i = 0; i < anchors_; ++i) {
@@ -142,4 +123,4 @@ core::Status Detector::Detect(const core::ImageFrame& frame,
   }
 }
 
-}  // namespace uniice::vision::inference
+}  // namespace uniice::vision::detection

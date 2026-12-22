@@ -135,6 +135,8 @@ struct Gate {
 struct Rule {
   uint64_t id;
   std::string name;
+  uint8_t event_type = 0;
+  uint8_t severity = 0;
   std::optional<uint32_t> source;
   bool all = true;
   std::set<int> classes;
@@ -196,7 +198,10 @@ struct Rule {
     }
     if (gate.last && key.timestamp_ns - *gate.last < cooldown) return;
     gate.last = key.timestamp_ns;
-    events.push_back({key, id, target, name});
+    // 4. 直接保存触发时的目标信息，避免发布端再次扫描全部轨迹。
+    events.push_back({key, id, target, name, event_type, severity,
+                      track ? track->box.class_id : -1,
+                      track ? track->box.score : 0.f, {}});
   }
 
   void Apply(const core::FrameKey& key, Result& result) {
@@ -257,6 +262,13 @@ void AddCondition(const YAML::Node& root, const YAML::Node& item, Rule& rule) {
   rule.conditions.push_back(std::move(c));
 }
 
+uint8_t EventCode(const YAML::Node& node) {
+  if (!node) return 0;
+  const int value = node.as<int>();
+  Require(value >= 0 && value <= 255, "event code outside uint8 range");
+  return static_cast<uint8_t>(value);
+}
+
 std::vector<Rule> Parse(const YAML::Node& root) {
   Require(root["events"].IsSequence(), "expected events");
   std::vector<Rule> rules;
@@ -268,6 +280,8 @@ std::vector<Rule> Parse(const YAML::Node& root) {
     if (event["enabled"] && !event["enabled"].as<bool>()) continue;
     rule.name = event["name"].as<std::string>();
     Require(!rule.name.empty(), "empty event name");
+    rule.event_type = EventCode(event["event_type"]);
+    rule.severity = EventCode(event["severity"]);
     if (event["source"]) {
       const auto source = event["source"].as<std::string>();
       const auto sources = root["sources"];
@@ -302,6 +316,7 @@ std::vector<Rule> Parse(const YAML::Node& root) {
 struct Engine::Impl {
   std::unique_ptr<ITracker> tracker;
   Regions regions;
+  std::map<int, std::string> labels;
   std::vector<Rule> rules;
   std::optional<core::FrameKey> previous;
 };
@@ -312,6 +327,15 @@ Engine::Engine(const std::string& yaml, uint32_t max_missing)
   try {
     const auto root = YAML::Load(yaml);
     impl_->rules = Parse(root);
+    if (const auto classes = root["classes"]) {
+      Require(classes.IsMap(), "expected named classes");
+      for (const auto& entry : classes) {
+        const auto name = entry.first.as<std::string>();
+        const int id = entry.second.as<int>();
+        Require(!name.empty() && id >= 0, "invalid class alias");
+        impl_->labels.emplace(id, name);
+      }
+    }
     // 越线线段沿用已经验证过的原图坐标。
     for (const auto& rule : impl_->rules) {
       for (const auto& condition : rule.conditions) {
@@ -354,6 +378,12 @@ Result Engine::Update(const core::FrameKey& key,
       rule.OnGap(previous->timestamp_ns);
     }
     rule.Apply(key, result);
+  }
+  for (auto& event : result.events) {
+    if (!event.track_id) continue;
+    const auto label = impl_->labels.find(event.class_id);
+    event.class_name = label == impl_->labels.end()
+                           ? std::to_string(event.class_id) : label->second;
   }
   impl_->previous = key;
   return result;

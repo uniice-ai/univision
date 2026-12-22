@@ -23,7 +23,7 @@ ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=comp
 | /diagnostics | diagnostic_msgs/DiagnosticArray | Reliable 10 |
 
 - 相机默认 YUYV、640×480、30 FPS。标定缺失或尺寸不符时 K 为零。Header 为采集端收到帧时的 ROS 时间，frame_id 为光学坐标系。internal/frames、internal/detections、internal/tracks 分别携带帧键与标准消息，原始时间为采集时钟纳秒。关联时校验相机、会话、序号、时间戳、时钟域及 Header，缓存各 8 项，最大配对等待 500 ms。组件保留必要复制。
-- 跟踪节点在同一状态机中计算事件，internal/events 可靠传给事件节点生成事件 ID 并汇总。未配置类别名映射时 class_names 使用十进制类别编号，event_type 与 severity 的零值表示未指定。Reliable 不提供断线持久化。诊断每秒检查原图与轨迹，超过两秒未收到则标记 STALE。
+- 跟踪节点在同一状态机中计算事件，internal/events 可靠传给事件节点生成事件 ID 并汇总。规则中可设置 event_type 和 severity（0–255），零值表示未指定。class_names 取自 classes 映射，缺省使用十进制类别编号。计数事件的 track_ids 和 class_names 为空。Reliable 不提供断线持久化。诊断每秒检查原图与轨迹，超过两秒未收到则标记 STALE。
 - 每路各节点应同时重启，进程重建会使设备会话号重新计数。验收时核对两种部署下同一帧的 Header、原图像素坐标、轨迹 ID 和事件 ID，并验证断流重连不会跨会话绘制。
 - 项目使用 MIT 许可。ROS 包维护邮箱仍为占位，发布到包索引前须补齐。
 
@@ -86,7 +86,7 @@ docker run --rm --name univision_test_ros2_amd64 --network none \
 
 | 文件 | 实测 SHA-256 |
 | --- | --- |
-| build/bus.jpg | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
+| dataset/images/bus.jpg | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
 | model/yolov8n.onnx | `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` |
 
 ```bash
@@ -126,3 +126,31 @@ test/ros2/stream.sh component
 | Component | 163 / 163 / 163 | 50–78 | 19–21 / 135–137 | 组件容器正常退出 |
 
 以上为 Linux amd64 离线实测，样本序号随调度和编码缓冲而变。测试替代采集与检测，未接入实际相机，不据此推断推理性能、长期稳定性或外网恢复时间。
+
+## 相机发布与标定验证
+
+独立节点和组件共用 `width`、`height`、`fps`、`format` 参数。默认使用 640×480、30 FPS、yuyv，支持 mjpeg。YUYV 宽度须为偶数。比如在设备明确支持的情况下，可为上述 Launch 命令追加 `width:=1920 height:=1080 fps:=30 format:=mjpeg`。参数在打开设备前检查，驱动协商不成功时启动失败。
+
+1. 采集回调记录 ROS 时间并转交只读帧。发布线程独立解码，队列最多两帧，队满时丢弃最旧项，退出时报告 queue_evicted。
+2. 原图、标定及内部图像使用相同的 Header。设备时钟域和纳秒时间保存在 internal/frames 的 key 中。camera_info_url 使用容器内可读的标定文件地址，尺寸不符时按未标定发布。
+3. 在前述 Humble 测试容器编译后执行 `ctest --test-dir build/ros2/build/univision_ros -R camera_node_test --output-on-failure`。该用例用模拟设备和真实的进程内订阅，不打开摄像头。
+
+## 推流参数
+
+Launch 的 `url` 非空才会启动推流节点。用 `stream_source:=raw` 订阅 image_raw，默认 annotated 订阅 image_annotated。通过 `stream_width` 和 `stream_height` 独立指定编码尺寸，均为 0 时跟随输入。其余参数为 stream_fps、stream_encoder、stream_bitrate_kbps、stream_gop、stream_capacity、stream_transport、stream_reconnect、stream_reconnect_interval_ms。直启 stream_node 时去掉 stream_ 前缀。需要同时发布两种来源时，以不同节点名和发布地址另启第二个 stream_node。
+
+例如在已配置的 Launch 命令上追加 `url:=rtsp://media:8554/front/annotated stream_width:=1280 stream_height:=720 stream_fps:=15 stream_gop:=10 stream_capacity:=2 stream_reconnect_interval_ms:=500`。队列和编码选项见[推流说明](../docs/wiki/pipeline.md)。
+
+## 回放文件
+
+通过 `source_type:=directory source_path:=/workspace/dataset/images fps:=10` 或 `source_type:=video source_path:=/workspace/dataset/vtest.avi fps:=10` 启动回放。单图可指定 image。默认 source_type 为 device。source_path 为空时沿用 device 参数。ROS 定时器采用设置的帧率，默认 30。首帧等待图像订阅者，最多 5 秒。播放结束后仅停止回放定时器。
+
+在 ROS 参数文件中可直接使用以下配置，保存后通过 `ros2 run univision_ros camera_node --ros-args --params-file /workspace/camera-input.yaml` 加载。
+
+```yaml
+camera_node:
+  ros__parameters:
+    source_type: directory
+    source_path: /workspace/dataset/images
+    fps: 10
+```

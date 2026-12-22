@@ -1,6 +1,6 @@
 # UniVision 项目文档
 
-2026-12-22 首次归档。主仓已含 Core 源码和容器配置，构建、运行与验收状态以实际证据为准。
+2026-12-22 首次归档。本文档涵盖采集、推理、跟踪、事件检测与视频输出。开发验证以 [develop 任务记录](../TODO.md) 为准，发布范围以版本档案为准。
 
 [版本档案](releases/README.md) · [变更记录](../CHANGELOG.md)
 
@@ -10,6 +10,8 @@
 | --- | --- |
 | 核对最初建议与示例 | [用户提供的实施计划原文](req/sources/original-plan.md)，2026-12-22 收到，未标版本 |
 | 查目标、边界和验收证据 | [REQ-0001 总体需求](req/REQ-0001.md) |
+| 复现相机稳定性验证 | [无设备检查与实机长测](wiki/camera-soak.md) |
+| 使用图像、推理和检测库 | [模块接口和迁移](wiki/image.md) |
 | 查模块接口和设计取舍 | [DES-0001 总体设计提案](design/DES-0001.md) |
 | 独立日志 | [REQ-0002](req/REQ-0002.md) · [DES-0002](design/DES-0002.md) |
 | 故障记录 | [REQ-0003](req/REQ-0003.md) · [DES-0003](design/DES-0003.md) · [故障码速查](wiki/fault_codes.md) |

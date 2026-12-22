@@ -16,7 +16,7 @@ if(PROJECT_IS_TOP_LEVEL)
   set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
   set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
   if(NOT UNIVISION_LOG_ONLY)
-    foreach(profile IN ITEMS camera replay univision jetson rk3588)
+    foreach(profile IN ITEMS camera directory video replay univision jetson rk3588)
       configure_file(config/${profile}.yaml
         "${UNIVISION_DEPLOY_DIR}/config/${profile}.yaml" COPYONLY)
     endforeach()

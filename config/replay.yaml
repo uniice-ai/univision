@@ -5,7 +5,7 @@ logging:
     enabled: true
 channels:
   - id: 0
-    file: build/bus.jpg
+    file: dataset/images/bus.jpg
     fps: 30
     backend: onnx
     score_threshold: 0.25

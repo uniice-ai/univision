@@ -71,6 +71,43 @@ TEST(Tracker, RejectStaleAndWrongCamera) {
   EXPECT_FALSE(engine.Update(Key(4), {}).accepted);
 }
 
+TEST(Events, TypedSnapshotAndCountWithoutTrack) {
+  Engine engine(R"(
+classes: {person: 0}
+events:
+  - id: 7
+    name: person_seen
+    event_type: 255
+    severity: 3
+    conditions: {operator: AND, rules: [{type: object_appear}]}
+  - id: 8
+    name: count
+    conditions: {operator: AND, rules: [{type: object_count, minimum: 1}]}
+)");
+  const auto result = engine.Update(Key(1), {Box(0)});
+  ASSERT_EQ(result.events.size(), 2u);
+  const auto& seen = result.events[0];
+  EXPECT_EQ(seen.event_type, 255);
+  EXPECT_EQ(seen.severity, 3);
+  EXPECT_EQ(seen.class_id, 0);
+  EXPECT_EQ(seen.class_name, "person");
+  EXPECT_FLOAT_EQ(seen.confidence, 0.9f);
+  const auto& count = result.events[1];
+  EXPECT_EQ(count.track_id, 0u);
+  EXPECT_TRUE(count.class_name.empty());
+  EXPECT_EQ(count.event_type, 0);
+  EXPECT_EQ(count.severity, 0);
+}
+
+TEST(Events, RejectInvalidCodesBeforeProcessing) {
+  for (const std::string field : {"event_type: -1", "severity: 256",
+                                   "severity: bad"}) {
+    auto rules = "events: [{id: 1, name: appear, " + field +
+                 ", conditions: {operator: AND, rules: [{type: object_appear}]}}]";
+    EXPECT_THROW((void)Engine(rules), std::invalid_argument);
+  }
+}
+
 TEST(Events, ContinuousConfirmationCooldownAndReset) {
   Engine engine(R"(
 classes: {person: 0}

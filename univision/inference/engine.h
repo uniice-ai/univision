@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -19,8 +20,13 @@ class Engine {
   virtual std::vector<float> Run(const std::vector<float>& input) = 0;
 };
 
-// 对无效维度、动态维度和过大的张量抛出异常，由 Detector 转成 Status。
+// 对无效维度、动态维度和过大的张量抛出异常。
 std::size_t Elements(const Shape& shape);
+
+// 后端未知或未编译时返回空指针。已启用后端的模型加载异常由调用方处理。
+std::unique_ptr<Engine> LoadEngine(const std::string& backend,
+                                   const std::string& model);
+
 std::unique_ptr<Engine> LoadOnnx(const std::string& model);
 std::unique_ptr<Engine> LoadTensorRt(const std::string& model);
 std::unique_ptr<Engine> LoadRknn(const std::string& model);

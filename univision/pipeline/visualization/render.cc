@@ -5,7 +5,7 @@
 
 #include <opencv2/imgproc.hpp>
 
-#include "univision/inference/opencv.h"
+#include "univision/image/opencv.h"
 
 namespace uniice::vision::pipeline {
 namespace {
@@ -41,7 +41,7 @@ cv::Mat Render(const core::ImageFrame& frame,
                const analytics::Regions& regions,
                const RenderOptions& options, const Overlay& overlay) {
   // 1. 只在独立画布绘制，原帧可与其他读者共享。
-  cv::Mat output = inference::CopyBgr(frame);
+  cv::Mat output = image::CopyBgr(frame);
   if (!options.enabled) return output;
   if (!options.ValidStyle()) {
     throw std::invalid_argument("invalid overlay style");

@@ -2,6 +2,30 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v1.0.0-beta] - 2026-12-22
+
+Add:
+1. ROS 2 相机节点支持通过 Launch 设置分辨率、帧率和 YUYV、MJPEG 格式，采用两帧队列独立发布。
+2. 新增相机话题 QoS、标定、时间戳及异常输入的进程内测试。
+3. 新增 [camera_soak 和 Docker 启动脚本](test/camera/soak.sh)，按会话统计帧率、有效载荷、缺帧、重连和进程常驻内存。
+4. 支持按通道单独配置原图和带框 RTSP 输出、编码尺寸、码率、GOP、队列容量与重连策略。
+5. 支持按事件配置 event_type 与 severity，保留事件触发时的类别名、编号和置信度。
+6. 拆分图像、推理与检测库，增加裁剪、缩放、颜色转换和 NV12、NV21 双平面处理。
+7. 支持用配置文件选择实时设备、单层图片目录和视频，示例数据放入 dataset，权重保留在 model。
+
+Fix:
+1. 打开相机前检查参数，丢弃截短图像并继续处理后续有效帧。
+
+Docs:
+1. 补充[相机发布与标定说明](ros2/README.md)及[验证范围](docs/validation.md)。
+2. 补充 [V4L2 采集稳定性验证方法](docs/wiki/camera-soak.md)。
+3. 补充[双路推流配置](docs/wiki/pipeline.md)和 [ROS 2 启动参数](ros2/README.md)。
+4. 说明[图像处理接口与链接迁移](docs/wiki/image.md)。
+5. 增加[输入源配置示例](docs/wiki/pipeline.md)及[回放需求与验收](docs/req/REQ-0007.md)。
+6. 汇总 [Beta 验证结果和已知限制](docs/releases/v1.0.0-beta.md)。
+
+---
+
 [v1.0.0-alpha] - 2026-12-22
 
 Add:

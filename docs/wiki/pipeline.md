@@ -8,12 +8,26 @@
 4. 规则先筛选类别、置信度和来源，再计算区域、数量、越线或生命周期条件。组合支持 AND、OR。连续确认按帧计，滞留和冷却按毫秒计。跳帧清除连续确认进度。独立进程写事件日志，ROS 2 另发 EventTrigger。
 5. 仅对要求快照或推流的帧生成独立 BGR 画布。同步模式持有原帧直至返回，ROS 2 模式按帧键精确配对，缓存上限为每侧 8 项，匹配期限 500 毫秒。推流队列最多 3 帧，连接故障采用 1 至 30 秒退避。
 
+## 选择输入源
+
+每路使用一种输入配置。路径相对于容器内程序的工作目录。以下三项可直接替换通道中的 source 行，完整样例包含模型与阈值设置。
+
+| 输入 | 通道字段 | 完整示例 |
+| --- | --- | --- |
+| 实时相机 | `source: {type: device, path: /dev/video0}` | [camera.yaml](../../config/camera.yaml) |
+| 图片目录 | `source: {type: directory, path: dataset/images}` | [directory.yaml](../../config/directory.yaml) |
+| 本地视频 | `source: {type: video, path: dataset/vtest.avi}` | [video.yaml](../../config/video.yaml) |
+
+- 图片目录只处理当前层的普通文件，按文件名字节顺序升序处理，10.png 排在 2.png 前。忽略子目录、符号链接和非图片。通过 OpenCV 判断无扩展名图片，记录常见图片格式的损坏文件数 skipped_images。空目录或全部不可解码时启动失败。
+- 支持常见 AVI、MP4、MOV、MKV、WebM 和 MJPEG 文件，具体解码能力取决于容器内的 FFmpeg。独立模式不主动限速，虚拟时间按 fps 计算；未设置时优先取视频声明的帧率，图片默认每秒 30 帧。视频或目录读完一次即结束该通道。snapshot 只导出首张带框图，所有有效输入帧都会进入感知流程。
+- 单图可用 `source: {type: image, path: dataset/images/bus.jpg}`。旧版 file、device 字段仍有效，不能与 source 混用。实时设备必须由 Docker 映射，读取目录和视频无需设备权限。
+
 ## 通道配置
 
 | 字段 | 语义 |
 | --- | --- |
 | id | 相机数字 ID，同一进程不可重复 |
-| device 或 file | 二选一。设备支持 yuyv 或 mjpeg，文件经 OpenCV FFmpeg 解码 |
+| source | type 与 path 指定输入；设备支持 yuyv 或 mjpeg |
 | width、height、fps | 默认 640、480、30。相机按声明采集，视频推流按声明尺寸缩放 |
 | backend、model | onnx、tensorrt 或 rknn，文件路径相对运行目录 |
 | score_threshold、iou_threshold | 最低检测分数及同类别 NMS 的 IoU 阈值，范围 [0,1]，缺省 0.25 和 0.45 |
@@ -48,3 +62,42 @@ events:
 ### 轨迹保留
 
 每路独立设置 `max_missing`，默认允许漏检 30 帧，设为 0 表示首次漏检立即移除。按帧序号差计算，队列淘汰的帧也计入。轨迹标识由相机、会话和 ID 共同确定。例见[双路隔离测试](../../test/analytics/analytics_test.cc)。上限为 2 时，第 1 帧建轨，第 4 帧重新观测可保留原 ID。若第 4 帧仍未观测到目标，则输出一次移除记录。
+
+### 独立推流配置
+
+旧版 `rtsp` 和 `encoder` 字段继续采用通道尺寸与帧率。需要单独控制编码时，在通道下改用 `stream` 映射。双路输出使用 `streams` 列表。三种写法互斥。以下配置放在同一相机条目内，仅在明确需要对外发布画面时启用。
+
+```yaml
+streams:
+  - source: raw
+    encoder: {backend: auto, codec: h264, width: 640, height: 360, fps: 15}
+    rtsp: {url: "rtsp://media:8554/front/raw"}
+  - enabled: true
+    source: annotated
+    encoder:
+      backend: x264enc
+      codec: h264
+      width: 1280
+      height: 720
+      fps: 25
+      bitrate_kbps: 2500
+      gop: 25
+    rtsp:
+      enabled: true
+      url: rtsp://media:8554/front/annotated
+      transport: tcp
+      reconnect: true
+      reconnect_interval_ms: 3000
+    queue: {capacity: 3, overflow_policy: drop_oldest}
+```
+
+1. 未配置输出时不创建编码会话。raw 为参与当前处理的未标注图像，仍受感知处理速度限制。annotated 与快照共用绘制结果。单通道中每种来源最多配置一路，地址不能重复。
+2. 新配置默认使用 1280×720、25 FPS，帧率是发送上限，不会补帧。宽高必须是正偶数。auto 选择 x264enc。RTX 可指定 h264_nvenc 或 hevc_nvenc，后者对应 h265。显式指定编码器时不自动切换后端。
+3. 码率单位为 kbit/s。gop 为帧数，0 表示按帧率取一秒。软件 x264 和 RTX NVENC 使用上述参数。Jetson 与 RK 插件仍使用板端默认码率和关键帧策略。
+4. 传输可选 tcp、udp。队列容量 1 至 64，满时淘汰最旧项。重连间隔为 0 时采用 1 至 30 秒指数退避，正数为固定毫秒数。关闭重连后，网络故障将终止该输出并释放队列，其他输出继续处理。
+
+### 事件输出字段
+
+在单条事件的 id、name 同级可选填 `event_type` 和 `severity`，两者均接受 0 到 255 的整数，缺省为 0，表示未指定。具体编号由业务方约定。仅对关联轨迹的事件保存最近一次有效检测的类别和置信度。纯计数事件不虚构轨迹或类别。
+
+在 rules 下声明 `classes: {person: 0}` 后，类别 0 的事件携带 person。没有映射时使用十进制类别编号，同一编号配置多个名称时使用第一个名称。C++ Event 增加字段后须重新编译依赖它的库和调用方。ROS 2 消息定义保持不变。

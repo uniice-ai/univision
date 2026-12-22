@@ -7,9 +7,24 @@
 
 namespace uniice::vision::pipeline {
 
+struct StreamConfig {
+  std::string url;
+  int width = 1280;
+  int height = 720;
+  int fps = 25;
+  std::string encoder = "x264enc";
+  int bitrate_kbps = 2500;
+  int gop = 0;  // 零表示按帧率取约一秒。
+  int capacity = 3;
+  bool reconnect = true;
+  int reconnect_interval_ms = 0;  // 零表示指数退避。
+  std::string transport = "tcp";
+};
+
 // 独立的 RTSP 发布端。每个实例独占一条编码管线及其网络会话。
 class Stream {
  public:
+  explicit Stream(const StreamConfig& config);
   Stream(const std::string& url, int width, int height, int fps,
          const std::string& encoder = "x264enc");
   ~Stream();

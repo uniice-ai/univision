@@ -5,22 +5,23 @@
 #include <vector>
 #include <chrono>
 #include <csignal>
-#include <cstring>
 #include <set>
 #include <thread>
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
-#include <opencv2/videoio.hpp>
 #include <yaml-cpp/yaml.h>
 
 #include "univision/camera/camera.h"
+#include "univision/camera/replay.h"
 #include "univision/common/concurrency/bounded_queue.h"
 #include "univision/common/log/log.h"
-#include "univision/inference/detector.h"
+#include "univision/detection/detector.h"
+#include "univision/image/opencv.h"
 #include "univision/pipeline/diagnostics/window.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
+#include "univision/pipeline/stream/options.h"
 #include "univision/pipeline/visualization/options.h"
 
 namespace uniice::vision::pipeline {
@@ -38,24 +39,47 @@ class Channel {
         engine_(node["rules"] ? YAML::Dump(node["rules"]) : "events: []",
                 node["max_missing"] ? node["max_missing"].as<uint32_t>() : 30) {
     camera_.camera_id = node["id"].as<uint32_t>();
-    camera_.fps = node["fps"].as<unsigned>(30);
+    camera_.fps = node["fps"] ? node["fps"].as<unsigned>() : 30;
     camera_.width = node["width"].as<unsigned>(640);
     camera_.height = node["height"].as<unsigned>(480);
     if (!camera_.fps || camera_.fps > 1000 || !camera_.width || !camera_.height ||
         camera_.width > 16384 || camera_.height > 16384) {
       throw std::invalid_argument("invalid dimensions");
     }
-    if (bool(node["file"]) == bool(node["device"])) {
-      throw std::invalid_argument("select one input");
-    }
-    if (node["file"]) {
-      file_ = node["file"].as<std::string>();
-      if (file_.empty()) throw std::invalid_argument("empty file");
+    // 1. 输入方式互斥。兼容旧版 file 与 device 配置，但不猜测冲突项。
+    const auto source = node["source"];
+    const int choices = int(bool(source)) + int(bool(node["file"])) +
+                        int(bool(node["device"]));
+    if (choices != 1) throw std::invalid_argument("select one input source");
+    std::string type = node["file"] ? "auto" : "device";
+    std::string path;
+    if (source) {
+      if (!source.IsMap() || source.size() != 2) {
+        throw std::invalid_argument("expected source type and path");
+      }
+      type = source["type"].as<std::string>();
+      path = source["path"].as<std::string>();
     } else {
-      camera_.device = node["device"].as<std::string>();
-      auto format = node["format"].as<std::string>("yuyv");
+      path = node[node["file"] ? "file" : "device"].as<std::string>();
+    }
+    if (path.empty()) throw std::invalid_argument("empty input path");
+
+    // 2. 在启动任何通道前预读离线输入，避免其他通道已输出才发现空目录。
+    if (type == "device") {
+      camera_.device = path;
+      const auto format = node["format"].as<std::string>("yuyv");
       if (format == "mjpeg") camera_.format = core::PixelFormat::kMjpeg;
       else if (format != "yuyv") throw std::invalid_argument("invalid format");
+    } else {
+      using Kind = camera::ReplayKind;
+      Kind kind = Kind::kAuto;
+      if (type == "image") kind = Kind::kImage;
+      else if (type == "directory") kind = Kind::kDirectory;
+      else if (type == "video") kind = Kind::kVideo;
+      else if (type != "auto") throw std::invalid_argument("invalid source type");
+      replay_ = std::make_unique<camera::Replay>(
+          kind, path, camera_.camera_id, node["fps"] ? camera_.fps : 0);
+      camera_.fps = replay_->fps();
     }
     // 阈值越界或 YAML 类型错误应使启动失败，禁止悄悄使用默认值。
     const float score = node["score_threshold"] ? node["score_threshold"].as<float>() : 0.25f;
@@ -63,17 +87,16 @@ class Channel {
     auto status = detector_.Load(node["backend"].as<std::string>("onnx"),
                                  node["model"].as<std::string>(), score, iou);
     if (!status.ok()) throw std::invalid_argument("model load failed");
-    if (node["rtsp"]) {
-      stream_ = std::make_unique<Stream>(
-          node["rtsp"].as<std::string>(), camera_.width, camera_.height,
-          camera_.fps, node["encoder"].as<std::string>("x264enc"));
+    for (const auto& output : ReadStreams(node, camera_.width, camera_.height, camera_.fps)) {
+      outputs_.push_back({output.source, {output.config.width, output.config.height},
+                          std::make_unique<Stream>(output.config)});
     }
     snapshot_ = node["snapshot"].as<std::string>("");
   }
 
   void Run() {
     last_report_ = Clock::now();
-    if (!file_.empty()) Replay();
+    if (replay_) Replay();
     else Capture();
     Report();
     LOG_INFO("camera={} processed={} dropped={}", camera_.camera_id,
@@ -116,11 +139,12 @@ class Channel {
               result.tracks.size(), elapsed.count());
     // 2. 事件带完整来源，显示与推流共享同一幅带框图。
     for (const auto& event : result.events) {
-      LOG_INFO("camera={} session={} seq={} time_ns={} domain={} rule={} track={}",
+      LOG_INFO("camera={} session={} seq={} time_ns={} domain={} type={} severity={} rule={} track={}",
                key.camera_id, key.session_id, key.sequence, key.timestamp_ns,
-               static_cast<int>(key.clock_domain), event.rule_id, event.track_id);
+               static_cast<int>(key.clock_domain), event.event_type, event.severity,
+               event.rule_id, event.track_id);
     }
-    if (stream_ || !snapshot_.empty()) Publish(frame, result, received);
+    if (!outputs_.empty() || !snapshot_.empty()) Publish(frame, result, received);
     // 3. 输出完成指应用提交完毕。网络和解码耗时由客户端另测。
     const auto delivered = Clock::now();
     if (!timing_.Record({received, begin, detected, delivered})) {
@@ -134,47 +158,38 @@ class Channel {
 
   void Publish(const core::ImageFrame& frame, const analytics::Result& result,
                Clock::time_point received) {
-    const double latency_ms =
-        std::chrono::duration<double, std::milli>(Clock::now() - received).count();
-    auto output = Render(frame, result.tracks, engine_.regions(), render_,
-                         {timing_.Fps(), latency_ms, result.events});
+    // 1. 快照和带框推流共享一次绘制，原图推流使用独立画布。
+    cv::Mat annotated;
+    auto draw = [&]() -> const cv::Mat& {
+      if (annotated.empty()) {
+        const double latency = std::chrono::duration<double, std::milli>(
+            Clock::now() - received).count();
+        annotated = Render(frame, result.tracks, engine_.regions(), render_,
+                           {timing_.Fps(), latency, result.events});
+      }
+      return annotated;
+    };
     if (!snapshot_.empty()) {
-      if (!cv::imwrite(snapshot_, output)) throw std::runtime_error("snapshot failed");
+      if (!cv::imwrite(snapshot_, draw())) throw std::runtime_error("snapshot failed");
       snapshot_.clear();
     }
-    if (stream_) {
-      cv::resize(output, output, cv::Size(camera_.width, camera_.height));
-      stream_->Push(std::move(output));
+    // 2. 各路单独缩放，交给异步队列后不得再修改图像。
+    for (const auto& output : outputs_) {
+      cv::Mat image = output.source == StreamSource::kRaw
+                          ? image::CopyBgr(frame) : draw();
+      if (image.size() != output.size) cv::resize(image, image, output.size);
+      output.stream->Push(std::move(image));
     }
   }
 
   void Replay() {
-    // 回放使用配置帧率的虚拟时间，处理快慢不会改变规则窗口。
-    cv::VideoCapture video(file_, cv::CAP_FFMPEG);
-    cv::Mat image;
-    uint64_t index = 0;
-    while (!interrupted && video.read(image)) {
-      const auto received = Clock::now();
-      if (image.type() != CV_8UC3) throw std::runtime_error("expected BGR");
-      const size_t stride = image.cols * 3ULL;
-      auto buffer = std::make_shared<core::Buffer>(stride * image.rows);
-      for (int y = 0; y < image.rows; ++y) {
-        std::memcpy(buffer->data() + stride * y, image.ptr(y), stride);
-      }
-      core::ImageFrame frame;
-      frame.receive_monotonic_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-          received.time_since_epoch()).count();
-      frame.key = {camera_.camera_id, 1, index, index * 1000000000ULL / camera_.fps,
-                   core::ClockDomain::kSensor};
-      frame.width = image.cols;
-      frame.height = image.rows;
-      frame.format = core::PixelFormat::kBgr8;
-      frame.planes = {{0, stride, buffer->size()}};
-      frame.buffer = std::move(buffer);
-      Process(frame);
-      ++index;
+    // 文件按顺序处理，不使用实时队列淘汰策略。
+    while (!interrupted) {
+      auto frame = replay_->Next();
+      if (!frame) break;
+      Process(*frame);
     }
-    if (!index && !interrupted) throw std::runtime_error("empty replay");
+    LOG_INFO("camera={} skipped_images={}", camera_.camera_id, replay_->skipped());
   }
 
   void Capture() {
@@ -199,13 +214,19 @@ class Channel {
   }
 
   camera::CameraConfig camera_;
-  std::string file_, snapshot_;
+  std::string snapshot_;
+  std::unique_ptr<camera::Replay> replay_;
   RenderOptions render_;
   TimingWindow timing_;
   Clock::time_point last_report_{};
   analytics::Engine engine_;
-  inference::Detector detector_;
-  std::unique_ptr<Stream> stream_;
+  detection::Detector detector_;
+  struct Output {
+    StreamSource source;
+    cv::Size size;
+    std::unique_ptr<Stream> stream;
+  };
+  std::vector<Output> outputs_;
   std::atomic<uint64_t> evicted_{0};
   uint64_t rejected_ = 0;
   uint64_t processed_ = 0;
