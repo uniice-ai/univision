@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 #ifdef UV_OPENCV
 #include "univision/inference/opencv.h"
@@ -75,18 +76,33 @@ cv::Mat ReadRgb(const ImageFrame& src) {
 
 #ifndef UV_CUDA
 cv::Mat Resize(const cv::Mat& rgb, int width, int height) {
-  cv::Mat dst(height, width, CV_8UC3);
 #ifdef UV_RGA
-  const auto packed = rgb.isContinuous() ? rgb : rgb.clone();
-  auto input = wrapbuffer_virtualaddr(packed.data, rgb.cols, rgb.rows, RK_FORMAT_RGB_888);
-  auto output = wrapbuffer_virtualaddr(dst.data, width, height, RK_FORMAT_RGB_888);
-  if (imresize(input, output) != IM_STATUS_SUCCESS) {
-    throw std::runtime_error("RGA resize failed");
+  // 1. RGB888 按 16 像素对齐行跨度，保留有效宽度以免改变坐标映射。
+  const auto stride = [](int cols) { return (cols + 15) / 16 * 16; };
+  cv::Mat packed(rgb.rows, stride(rgb.cols), CV_8UC3, cv::Scalar::all(0));
+  rgb.copyTo(packed.colRange(0, rgb.cols));
+  cv::Mat aligned(height, stride(width), CV_8UC3);
+  const auto input = wrapbuffer_virtualaddr_t(
+      packed.data, rgb.cols, rgb.rows, packed.cols, packed.rows, RK_FORMAT_RGB_888);
+  const auto output = wrapbuffer_virtualaddr_t(
+      aligned.data, width, height, aligned.cols, aligned.rows, RK_FORMAT_RGB_888);
+
+  // 2. 先核对当前硬件的尺寸和缩放范围，再同步执行。检查和执行成功码不同。
+  const auto check = imcheck_t(input, output, {}, {}, {}, {}, 0);
+  if (check != IM_STATUS_NOERROR) {
+    throw std::runtime_error(std::string("RGA imcheck: ") + imStrError_t(check));
   }
+  const auto status = imresize(input, output);
+  if (status != IM_STATUS_SUCCESS) {
+    throw std::runtime_error(std::string("RGA resize: ") + imStrError_t(status));
+  }
+  // 3. 返回持有底层缓冲的视图，后续按实际行跨度逐行读取。
+  return aligned.colRange(0, width);
 #else
+  cv::Mat dst(height, width, CV_8UC3);
   cv::resize(rgb, dst, dst.size());
-#endif
   return dst;
+#endif
 }
 #endif
 #endif

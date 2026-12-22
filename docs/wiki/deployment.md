@@ -48,3 +48,18 @@ docker run --rm --network none --name univision_test_cpu_amd64 \
 ## RTSP
 
 Compose 的 stream 配置组提供独立的 MediaMTX，宿主仅监听回环地址 8554。同网络的发布端在通道中设置 `rtsp: rtsp://media:8554/front`。默认 x264 软件编码。客户端使用 TCP。运行 `bash test/pipeline/rtsp_restart.sh` 将在内部网络创建临时容器并实际重启测试服务。需要先构建带 OpenCV 的开发产物。
+
+## ARM64 适配预览
+
+以下为静态接入说明。板端镜像、BSP 版本、设备节点和驱动能力尚未实测。请在匹配板端系统的 ARM64 开发容器内构建。两个示例都采用单平面 640×480 YUYV，每秒 30 帧，默认关闭推流。
+
+- [Jetson Orin 配置](../../config/jetson.yaml)使用 TensorRT。启用 OpenCV 和 TensorRT，在目标 JetPack 环境生成引擎，避免复用 RTX 引擎。启用硬件推流前核对具体型号是否有编码单元以及 nvvidconv、nvv4l2h264enc 插件，缺少编码单元时可选 x264enc。
+- [RK3588 配置](../../config/rk3588.yaml)使用 RKNN Runtime 2.3.2 与 librga 1.10.0。先在装有同版 RKNN Toolkit2 的转换容器中执行 `python3 scripts/convert_rknn.py`。脚本读取已下载的 ONNX 权重，生成未做 INT8 校准的模型，拒绝覆盖已有文件。输入为已归一化 RGB FP32，形状为 [1,3,640,640]，单输出为 [1,84,8400]。不支持原始 DFL 多头输出和内置 NMS。板端容器须提供匹配的 NPU 和 RGA 驱动接口。以下命令假定头文件和动态库在系统搜索路径内。
+
+```bash
+cmake -S . -B build/rk3588 -G Ninja -DUNIVISION_WITH_OPENCV=ON \
+  -DUNIVISION_WITH_RKNN=ON -DUNIVISION_WITH_RGA=ON
+cmake --build build/rk3588
+```
+
+RGA 当前同步缩放主机 RGB，尚未接入多平面 DMA-BUF。MPP 路径需要 mpph264enc 或 mpph265enc 插件。板端验收应先比较同一图片的检测框与类别，再测摄像头、编码重连、内存及延迟。保留转换工具版本、模型摘要和校准数据来源，分别报告浮点及量化偏差。

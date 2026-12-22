@@ -2,6 +2,20 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[v0.7.0-alpha] - 2026-12-22
+
+Add:
+1. 提供 RK3588 模型转换脚本及 Jetson、RK3588 相机配置样例。
+
+Fix:
+1. 校验 RKNN 输出布局、反量化长度和比例，按 RGA 行跨度要求分配缓冲区。
+
+Docs:
+1. 说明 [ARM64 模型输入、板端构建和编码插件](docs/wiki/deployment.md)。
+2. 记录[ARM64 平台适配的验证结果和兼容限制](docs/releases/v0.7.0-alpha.md)。
+
+---
+
 [v0.6.0-beta] - 2026-12-22
 
 Add:
