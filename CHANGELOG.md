@@ -8,6 +8,8 @@
 
 ### 新增
 
+- Core 新增 [RingBuffer](docs/wiki/ring_buffer.md)，支持固定容量覆盖、随机访问和批量移除。已接入 Core 测试源码，待运行验证。见 [REQ-0006](docs/req/REQ-0006.md)、[DES-0006](docs/design/DES-0006.md)。
+
 - 主程序支持 `-v` 和 `--version`，版本定义与提交快照管理集中到 [univision/version](univision/version/README.md)。发布镜像允许直接传入版本选项。见 [REQ-0005](docs/req/REQ-0005.md)、[DES-0005](docs/design/DES-0005.md)，待运行验证。
 
 - 独立日志目标、配置及统计接口，参见 [REQ-0002](docs/req/REQ-0002.md) 和 [DES-0002](docs/design/DES-0002.md)。

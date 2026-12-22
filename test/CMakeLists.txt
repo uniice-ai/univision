@@ -17,7 +17,8 @@ if(UNIVISION_BUILD_TESTS)
     univision_test(univision_fault_test fault
       common/fault/fault_code_test.cc common/fault/fault_log_test.cc)
     univision_test(univision_config_test config common/config/config_test.cc)
-    univision_test(univision_core_test core common/memory/core_test.cc)
+    univision_test(univision_core_test core
+      common/memory/core_test.cc common/concurrency/ring_buffer_test.cc)
   endif()
 endif()
 

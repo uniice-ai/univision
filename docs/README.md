@@ -11,6 +11,7 @@
 | 故障记录 | [REQ-0003](req/REQ-0003.md) · [DES-0003](design/DES-0003.md) · [故障码速查](wiki/fault_codes.md) |
 | 仓库布局与产物 | [REQ-0004](req/REQ-0004.md) · [DES-0004](design/DES-0004.md) |
 | 版本维护与查询 | [版本模块](../univision/version/README.md) · [REQ-0005](req/REQ-0005.md) · [DES-0005](design/DES-0005.md) |
+| 固定容量环形缓冲区 | [使用指南](wiki/ring_buffer.md) · [REQ-0006](req/REQ-0006.md) · [DES-0006](design/DES-0006.md) |
 | 查开发顺序和退出条件 | [开发路线图](roadmap.md) |
 | 查平台、候选依赖及环境缺项 | [依赖与 Docker 环境](dependencies/README.md) |
 | 更新进度和查实际变更 | [任务清单](../TODO.md) · [变更记录](../CHANGELOG.md) |
