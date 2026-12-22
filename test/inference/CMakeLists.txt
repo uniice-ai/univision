@@ -1,13 +1,21 @@
+univision_test(univision_tensor_test inference static_engine_test.cc)
 univision_test(univision_inference_test detection detector_test.cc components_test.cc)
 
-if(UNIVISION_WITH_ONNX)
+if(UNIVISION_WITH_ONNX OR UNIVISION_WITH_TENSORRT)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(fixture "${CMAKE_CURRENT_BINARY_DIR}/mean.onnx")
-  add_custom_command(OUTPUT "${fixture}"
-    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/make_fixture.py" "${fixture}"
-    DEPENDS make_fixture.py VERBATIM)
-  target_sources(univision_inference_test PRIVATE "${fixture}" onnx_test.cc)
-  target_compile_definitions(univision_inference_test PRIVATE UV_MEAN_MODEL="${fixture}")
+  set(pair "${CMAKE_CURRENT_BINARY_DIR}/pair.onnx")
+  add_custom_command(OUTPUT "${fixture}" "${pair}"
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/make_fixture.py"
+      "${fixture}" "${pair}" DEPENDS make_fixture.py VERBATIM)
+  add_executable(tensor_model tensor_model.cc "${pair}")
+  target_link_libraries(tensor_model PRIVATE univision::inference)
+  if(UNIVISION_WITH_ONNX)
+    add_test(NAME tensor_onnx COMMAND tensor_model onnx "${pair}")
+    add_dependencies(univision_inference_test tensor_model)
+    target_sources(univision_inference_test PRIVATE onnx_test.cc)
+    target_compile_definitions(univision_inference_test PRIVATE UV_MEAN_MODEL="${fixture}")
+  endif()
 endif()
 
 if(UNIVISION_WITH_CUDA)

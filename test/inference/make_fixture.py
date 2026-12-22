@@ -1,4 +1,4 @@
-"""生成仅含 ReduceMean 的 ONNX 测试图，不依赖权重或第三方包。"""
+"""生成单输出和多输出 ONNX 测试图，不依赖权重或第三方包。"""
 
 from pathlib import Path
 import sys
@@ -42,5 +42,22 @@ def model():
     return field(1, 8) + field(7, graph) + field(8, field(2, 13))
 
 
+def pair_model():
+    """两输入两输出。减法不可交换，可检测错误的输入绑定顺序。"""
+    graph = b''
+    for operator, output in ((b'Add', b'sum'), (b'Sub', b'difference')):
+        node = (field(1, b'left') + field(1, b'right') +
+                field(2, output) + field(4, operator))
+        graph += field(1, node)
+    graph += field(2, b'pair')
+    for name in (b'left', b'right'):
+        graph += field(11, tensor(name, (1, 3)))
+    for name in (b'sum', b'difference'):
+        graph += field(12, tensor(name, (1, 3)))
+    return field(1, 8) + field(7, graph) + field(8, field(2, 13))
+
+
 if __name__ == '__main__':
     Path(sys.argv[1]).write_bytes(model())
+    if len(sys.argv) > 2:
+        Path(sys.argv[2]).write_bytes(pair_model())

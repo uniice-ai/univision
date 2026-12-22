@@ -11,3 +11,5 @@
 [检测模型部署接口](media/yolo-export.md) · 核对数据分组、输出张量和类别映射。
 
 [追加文件的重试边界](linux/event-delivery.md) · 区分可重试失败与结果不明。
+
+[如何发现输入张量绑反](media/tensor-bindings.md) · 用减法检验同形状输入的顺序。

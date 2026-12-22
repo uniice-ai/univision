@@ -265,3 +265,7 @@ Linux amd64，断网 univision:dev-cpu-amd64 容器，CMake Release。最小配�
 - [组件测试](../test/inference/components_test.cc)通过替换引擎、张量处理器和解码器验证不同输出布局。无效有效区和张量长度会在调用引擎前失败。既有回归核对默认网格、NMS 和加载失败后继续使用原模型。
 - [双路回放](../test/pipeline/replay.py)在 RTX 上分别用 ONNX 和 TensorRT 处理 bus.jpg，同一进程显式选择 CPU、CUDA 两种预处理，两路各检出 5 框、4 轨迹。CPU 构建显式选择 cuda 被拒绝。未验证 Jetson 或 RK。
 - univision:ros2-amd64 的 Humble CTest 3/3、帧同步和 ONNX 回放通过。[启动测试](../test/ros2/preprocess.sh)读回两种部署中的 preprocess=cpu。首次测试重复转发 SIGINT，改用 timeout --foreground 后独立节点和组件容器均正常退出。未提供标定文件，出现默认标定缺失提示，未验证相机内参。
+
+## 多张量推理
+
+Linux amd64 Docker 内最小构建 14/14、CPU 22/22、RTX 25/25。ONNX Runtime 与 TensorRT 均通过双输入双输出数值检查和 YOLO 回放，TensorRT 测试先转换同一份 ONNX。ROS 2 Humble 3/3，同步与回放脚本通过。详见[复现方法](design/DES-0022.md)。

@@ -74,3 +74,13 @@ if(UNIVISION_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_READEL
     endif()
   endforeach()
 endif()
+
+# 在测试 GPU 上生成模型，避免跨设备复用计划或在普通构建时初始化 CUDA。
+if(TARGET tensor_model AND TARGET convert_model AND UNIVISION_TEST_REPLAY)
+  set(pair_dir "${CMAKE_CURRENT_BINARY_DIR}/inference")
+  add_test(NAME tensor_convert COMMAND convert_model
+    "${pair_dir}/pair.onnx" "${pair_dir}/pair.engine")
+  set_tests_properties(tensor_convert PROPERTIES FIXTURES_SETUP pair_engine TIMEOUT 90)
+  add_test(NAME tensor_tensorrt COMMAND tensor_model tensorrt "${pair_dir}/pair.engine")
+  set_tests_properties(tensor_tensorrt PROPERTIES FIXTURES_REQUIRED pair_engine TIMEOUT 30)
+endif()
