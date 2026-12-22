@@ -53,8 +53,11 @@ class Channel {
       if (format == "mjpeg") camera_.format = core::PixelFormat::kMjpeg;
       else if (format != "yuyv") throw std::invalid_argument("invalid format");
     }
+    // 阈值越界或 YAML 类型错误应使启动失败，禁止悄悄使用默认值。
+    const float score = node["score_threshold"] ? node["score_threshold"].as<float>() : 0.25f;
+    const float iou = node["iou_threshold"] ? node["iou_threshold"].as<float>() : 0.45f;
     auto status = detector_.Load(node["backend"].as<std::string>("onnx"),
-                                 node["model"].as<std::string>());
+                                 node["model"].as<std::string>(), score, iou);
     if (!status.ok()) throw std::invalid_argument("model load failed");
     if (node["rtsp"]) {
       stream_ = std::make_unique<Stream>(

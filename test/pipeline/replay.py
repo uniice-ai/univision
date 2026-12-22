@@ -43,6 +43,9 @@ def verify(binary, root, backend):
     second = channel.replace('CAMERA', '8')
     # 1. 未完整通过初始化时不能让已就绪的第一路写输出。
     run(binary, header + first + first, False)
+    for setting in ("score_threshold: -0.1", "iou_threshold: 1.1",
+                    "score_threshold: wrong"):
+        run(binary, header + first + "    " + setting + "\n", False)
     run(binary, header + first + second.replace(model, 'missing.onnx'), False)
     if Path('7.jpg').exists():
         raise RuntimeError('started a channel before validation completed')
