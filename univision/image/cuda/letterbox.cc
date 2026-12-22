@@ -1,10 +1,10 @@
-#include "univision/inference/backends/cuda/letterbox.h"
+#include "univision/image/cuda/letterbox.h"
 
 #include <stdexcept>
 
 #include <cuda_runtime.h>
 
-namespace uniice::vision::inference {
+namespace uniice::vision::image {
 namespace {
 
 void Check(cudaError_t result) {
@@ -91,4 +91,4 @@ void PrepareCuda(const std::uint8_t* rgb, std::size_t stride, int cols, int rows
   Check(cudaStreamSynchronize(work.stream));
 }
 
-}  // namespace uniice::vision::inference
+}  // namespace uniice::vision::image

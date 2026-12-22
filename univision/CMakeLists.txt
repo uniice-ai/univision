@@ -16,7 +16,9 @@ target_link_libraries(univision_core PUBLIC
   univision::config univision::fault Threads::Threads)
 
 add_subdirectory(camera)
+add_subdirectory(image)
 add_subdirectory(inference)
+add_subdirectory(detection)
 add_subdirectory(analytics)
 if(UNIVISION_WITH_OPENCV)
   add_subdirectory(pipeline)

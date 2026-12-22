@@ -10,7 +10,7 @@ univision_library(pipeline
   stream/gstreamer.cc)
 target_link_libraries(univision_pipeline
   PUBLIC univision::analytics ${OpenCV_LIBS}
-  PRIVATE univision::camera univision::inference yaml-cpp PkgConfig::GST)
+  PRIVATE univision::camera univision::detection yaml-cpp PkgConfig::GST)
 
 # 旧版 GStreamer 的 NVENC 预设与新显卡不兼容时可用 FFmpeg 编码。
 pkg_check_modules(NVENC QUIET IMPORTED_TARGET libavcodec libavutil libswscale)
