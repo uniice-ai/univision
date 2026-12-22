@@ -41,7 +41,10 @@ def _nodes(context):
             'camera_info_url': value('camera_info_url'),
         },
         'Detection': {'model': value('model'), 'backend': value('backend')},
-        'Tracking': {'rules': ParameterValue(value('rules'), value_type=str)},
+        'Tracking': {
+            'rules': ParameterValue(value('rules'), value_type=str),
+            'max_missing': int(value('max_missing')),
+        },
         'Event': {},
         'Visualization': {
             'sync_mode': value('sync_mode'),
@@ -107,6 +110,7 @@ def generate_launch_description():
         'timeout_ms': '500',
         'preview_ms': '0',
         'rules': 'events: []',
+        'max_missing': '30',
         'url': '',
         **{'stream_' + key: str(default).lower()
            for key, default in _STREAM_DEFAULTS.items()},

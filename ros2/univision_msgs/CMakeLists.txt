@@ -7,6 +7,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/FrameKey.msg" "msg/Frame.msg" "msg/TrackPath.msg" "msg/Boxes.msg" "msg/EventTrigger.msg"
+  "msg/TrackState.msg" "msg/TrackStateArray.msg"
   DEPENDENCIES std_msgs sensor_msgs vision_msgs)
 ament_export_dependencies(rosidl_default_runtime)
 ament_package()
