@@ -23,7 +23,7 @@ ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=comp
 | /diagnostics | diagnostic_msgs/DiagnosticArray | Reliable 10 |
 
 - 相机默认 YUYV、640×480、30 FPS。标定缺失或尺寸不符时 K 为零。Header 为采集端收到帧时的 ROS 时间，frame_id 为光学坐标系。internal/frames、internal/detections、internal/tracks 分别携带帧键与标准消息，原始时间为采集时钟纳秒。关联时校验相机、会话、序号、时间戳、时钟域及 Header，缓存各 8 项，最大配对等待 500 ms。组件保留必要复制。
-- 跟踪节点在同一状态机中计算事件，internal/events 可靠传给事件节点生成事件 ID 并汇总。未配置类别名映射时 class_names 使用十进制类别编号，event_type 与 severity 的零值表示未指定。Reliable 不提供断线持久化。诊断每秒检查原图与轨迹，超过两秒未收到则标记 STALE。
+- 跟踪节点在同一状态机中计算事件，internal/events 可靠传给事件节点生成事件 ID 并汇总。规则中可设置 event_type 和 severity（0–255），零值表示未指定。class_names 取自 classes 映射，缺省使用十进制类别编号。计数事件的 track_ids 和 class_names 为空。Reliable 不提供断线持久化。诊断每秒检查原图与轨迹，超过两秒未收到则标记 STALE。
 - 每路各节点应同时重启，进程重建会使设备会话号重新计数。验收时核对两种部署下同一帧的 Header、原图像素坐标、轨迹 ID 和事件 ID，并验证断流重连不会跨会话绘制。
 - 项目使用 MIT 许可。ROS 包维护邮箱仍为占位，发布到包索引前须补齐。
 

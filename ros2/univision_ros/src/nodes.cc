@@ -117,17 +117,16 @@ class TrackingNode final : public rclcpp::Node {
       msg.header = out.boxes.header;
       msg.key = input.key;
       msg.event_name = event.name;
+      msg.event_type = event.event_type;
+      msg.severity = event.severity;
       msg.camera_id = std::to_string(event.key.camera_id);
       msg.rule_id = std::to_string(event.rule_id);
       msg.trigger_timestamp_ns = event.key.timestamp_ns;
       msg.metadata_json = "{}";
       if (event.track_id) {
         msg.track_ids.push_back(std::to_string(event.track_id));
-        for (const auto& track : result.tracks) {
-          if (track.id != event.track_id) continue;
-          msg.class_names.push_back(std::to_string(track.box.class_id));
-          msg.confidence = track.box.score;
-        }
+        msg.class_names.push_back(event.class_name);
+        msg.confidence = event.confidence;
       }
       events_->publish(msg);
     }

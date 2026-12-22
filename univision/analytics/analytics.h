@@ -31,6 +31,11 @@ struct Event {
   core::FrameKey key;
   uint64_t rule_id, track_id;  // 纯计数规则的轨迹号为零。
   std::string name;
+  uint8_t event_type = 0;
+  uint8_t severity = 0;
+  int class_id = -1;  // 计数事件没有单一类别或置信度。
+  float confidence = 0;
+  std::string class_name;
 };
 
 struct Result {

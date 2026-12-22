@@ -117,9 +117,10 @@ class Channel {
               result.tracks.size(), elapsed.count());
     // 2. 事件带完整来源，显示与推流共享同一幅带框图。
     for (const auto& event : result.events) {
-      LOG_INFO("camera={} session={} seq={} time_ns={} domain={} rule={} track={}",
+      LOG_INFO("camera={} session={} seq={} time_ns={} domain={} type={} severity={} rule={} track={}",
                key.camera_id, key.session_id, key.sequence, key.timestamp_ns,
-               static_cast<int>(key.clock_domain), event.rule_id, event.track_id);
+               static_cast<int>(key.clock_domain), event.event_type, event.severity,
+               event.rule_id, event.track_id);
     }
     if (!outputs_.empty() || !snapshot_.empty()) Publish(frame, result, received);
     // 3. 输出完成指应用提交完毕。网络和解码耗时由客户端另测。
