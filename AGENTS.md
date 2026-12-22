@@ -29,7 +29,7 @@ UniVision 是开源、跨平台的嵌入式视觉框架，目标见 [README](REA
 
 ## 1. 仓库概览（Repository Overview）
 
-初始化时仅有项目简介，尚无业务实现、已登记的内部依赖或发布记录。外部依赖、目标硬件和操作系统待核实。项目归档目录、需求与设计编号、变更日志、版本源及维护者尚未确定。后续按交付责任和归档规范办理。
+当前主程序入口位于 `univision/main.cc`，公共组件在 `univision/common/`。需求与设计见 [文档入口](docs/README.md)，任务与变更分别见 [TODO](TODO.md) 和 [CHANGELOG](CHANGELOG.md)。
 
 ## 2. 架构（Architecture）
 
@@ -37,15 +37,16 @@ UniVision 是开源、跨平台的嵌入式视觉框架，目标见 [README](REA
 
 ## 3. 开发约束（Development Constraints）
 
-沿用上方编码规范，无本仓覆盖项。语言和工具链待定。按 [Docker 规范](.agents/specialties/docker.md)固定基础镜像与依赖版本，明确目标架构。隔离平台、相机 SDK 与推理后端差异，保持公共接口可移植。按[工程规范](.agents/standards/engineering.md)核对实时性和资源释放。不得在代码、日志或文档中记录凭据。
+沿用上方编码规范，无本仓覆盖项。采用 C++17，源文件使用 .cc，头文件使用 .h。按 [Docker 规范](.agents/specialties/docker.md)固定基础镜像与依赖版本，明确目标架构。隔离平台、相机 SDK 与推理后端差异，保持公共接口可移植。按[工程规范](.agents/standards/engineering.md)核对实时性和资源释放。不得在代码、日志或文档中记录凭据。
 
 ## 4. 构建与运行（Build and Run）
 
-尚无构建清单、容器配置或可靠的启动命令。后续须明确 Docker 构建入口、运行镜像、目标平台、产物、设备权限与部署启停方式。当前仅可依据已有资料静态核对。
+顶层 CMakeLists.txt 管理入口和构建选项，源码目标放在 `univision/CMakeLists.txt`，辅助配置放在 `scripts/cmake/`。Docker 配置见 `docker/`。中间文件放在 `build/`，编译产物统一放在 `deploy/univision/`。发布镜像只复制其中的 bin、lib、config，工作目录为 `/deploy/univision`。
 
 ## 5. 测试与验收（Testing and Validation）
 
-尚无测试入口、样例数据或性能预算。单元、集成、性能及设备测试均须在 Docker 容器内执行并记录镜像和目标架构。按变更范围明确预期输出及失败判据，覆盖断流、乱序、丢帧、跟踪丢失、事件重复和资源回收。性能结论需注明设备、输入规格、负载及测量方法。无执行授权时只核对接口、配置、调用点与文档，列出未验证项。
+测试源码统一放在 `test/`，由 `test/CMakeLists.txt` 注册。单元、集成、性能及设备测试均须在 Docker 容器内执行并记录镜像和目标架构。按变更范围明确预期输出及失败判据，覆盖断流、乱序、丢帧、跟踪丢失、事件重复和资源回收。性能结论需注明设备、输入规格、负载及测量方法。无执行授权时只核对接口、配置、调用点与文档，列出未验证项。
+测试、示例及基准程序输出到 `deploy/univision/test/`，测试运行临时目录保留 `univsion_test/`。
 
 ## 6. 角色补充（Role-specific Requirements）
 
