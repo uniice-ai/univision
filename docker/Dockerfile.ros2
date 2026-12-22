@@ -1,0 +1,20 @@
+# ROS 2 Humble 与 CPU 开发环境共用 Ubuntu 22.04、OpenCV 和 GStreamer。
+ARG DEV_IMAGE=univision:dev-cpu-amd64
+FROM ${DEV_IMAGE}
+
+ARG ROS_MIRROR=http://packages.ros.org/ros2/ubuntu
+ARG ROS_KEY_URL=https://raw.githubusercontent.com/ros/rosdistro/master/ros.key
+RUN curl --retry 3 --connect-timeout 10 -fsSL "${ROS_KEY_URL}" \
+      -o /usr/share/keyrings/ros.gpg && \
+    echo '4a91c49af0d6f0016108b93698782b596c27ccd836937e18e0e36c3347dc602f  /usr/share/keyrings/ros.gpg' | sha256sum -c - && \
+    echo "deb [signed-by=/usr/share/keyrings/ros.gpg] ${ROS_MIRROR} jammy main" \
+      > /etc/apt/sources.list.d/ros.list && \
+    apt-get -o Acquire::Retries=3 update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      python3-colcon-common-extensions=0.3.0-100 \
+      ros-humble-ros-base=0.10.0-1jammy.20261110.134139 \
+      ros-humble-camera-info-manager=3.1.13-1jammy.20261110.094338 \
+      ros-humble-vision-msgs=4.1.1-1jammy.20261105.204929 \
+      ros-humble-diagnostic-msgs=4.9.2-1jammy.20261105.203218 \
+      ros-humble-rclcpp-components=16.0.23-1jammy.20261110.095022 && \
+    rm -rf /var/lib/apt/lists/*

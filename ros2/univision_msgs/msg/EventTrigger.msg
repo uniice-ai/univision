@@ -1,0 +1,13 @@
+std_msgs/Header header
+string event_id
+string event_name
+string camera_id
+string rule_id
+uint8 event_type
+uint8 severity
+uint64 trigger_timestamp_ns
+string[] track_ids
+string[] class_names
+float32 confidence
+string metadata_json
+FrameKey key

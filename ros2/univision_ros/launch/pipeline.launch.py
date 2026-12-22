@@ -1,0 +1,75 @@
+"""Launch one camera namespace in separate processes or a component container."""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.descriptions import ComposableNode
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _nodes(context):
+    """Keep parameters identical across deployment modes."""
+    def value(name):
+        return LaunchConfiguration(name).perform(context)
+
+    namespace = value('namespace')
+    params = {
+        'Camera': {
+            'device': value('device'),
+            'camera_id': int(value('camera_id')),
+            'frame_id': value('frame_id'),
+            'camera_info_url': value('camera_info_url'),
+        },
+        'Detection': {'model': value('model'), 'backend': value('backend')},
+        'Tracking': {'rules': ParameterValue(value('rules'), value_type=str)},
+        'Event': {},
+        'Visualization': {},
+        'Diagnostics': {},
+    }
+    if value('url'):
+        params['Stream'] = {'url': value('url')}
+
+    if value('mode') == 'process':
+        return [
+            Node(package='univision_ros', executable=name.lower() + '_node',
+                 namespace=namespace, parameters=[parameters])
+            for name, parameters in params.items()
+        ]
+
+    components = [
+        ComposableNode(
+            package='univision_ros',
+            plugin=f'uniice::vision::ros::{name}Node',
+            namespace=namespace,
+            parameters=[parameters],
+            extra_arguments=[{'use_intra_process_comms': True}])
+        for name, parameters in params.items()
+    ]
+    return [
+        ComposableNodeContainer(
+            package='rclcpp_components', executable='component_container_mt',
+            name='vision_container', namespace=namespace,
+            composable_node_descriptions=components, output='screen')
+    ]
+
+
+def generate_launch_description():
+    defaults = {
+        'namespace': '/univision/front',
+        'device': '/dev/video0',
+        'camera_id': '0',
+        'frame_id': 'front_optical',
+        'camera_info_url': '',
+        'backend': 'onnx',
+        'rules': 'events: []',
+        'url': '',
+    }
+    return LaunchDescription([
+        DeclareLaunchArgument('model'),
+        DeclareLaunchArgument('mode', default_value='component',
+                              choices=['process', 'component']),
+        *[DeclareLaunchArgument(key, default_value=value)
+          for key, value in defaults.items()],
+        OpaqueFunction(function=_nodes),
+    ])
