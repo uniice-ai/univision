@@ -1,5 +1,10 @@
 #include "conversions.h"
 
+#include <sys/resource.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <fstream>
 #include <chrono>
 #include <deque>
 #include <memory>
@@ -299,24 +304,54 @@ class VisualizationNode final : public rclcpp::Node {
 
 class StreamNode final : public rclcpp::Node {
  public:
-  explicit StreamNode(const Options& options) : Node("stream_node", options) {
-    auto url = declare_parameter<std::string>("url", "");
-    auto fps = declare_parameter<int>("fps", 30);
-    auto encoder = declare_parameter<std::string>("encoder", "x264enc");
+  explicit StreamNode(const Options& options)
+      : Node("stream_node", options),
+        url_(declare_parameter<std::string>("url", "")),
+        fps_(declare_parameter<int>("fps", 30)),
+        encoder_(declare_parameter<std::string>("encoder", "x264enc")) {
     input_ = create_subscription<Image>("image_annotated", kImages,
-        [this, url, fps, encoder](const Image& image) {
-          if (!Valid(image)) return;
-          if (!stream_) {
-            stream_ = std::make_unique<pipeline::Stream>(
-                url, image.width, image.height, fps, encoder);
-          }
-          cv::Mat view(image.height, image.width, CV_8UC3,
-                       const_cast<uint8_t*>(image.data.data()), image.step);
-          stream_->Push(view.clone());
-        });
+        [this](const Image& image) { Submit(image); });
   }
 
  private:
+  void Submit(const Image& image) {
+    // 1. 退避期间直接丢帧，不阻塞其他组件或积压旧图。
+    if (!Valid(image) || Clock::now() < retry_at_) return;
+    try {
+      // 2. 尺寸改变时重新协商编码管线，底层异步网络重连由 Stream 负责。
+      if (!stream_ || image.width != width_ || image.height != height_) {
+        stream_.reset();
+        stream_ = std::make_unique<pipeline::Stream>(
+            url_, image.width, image.height, fps_, encoder_);
+        width_ = image.width;
+        height_ = image.height;
+      }
+      cv::Mat view(image.height, image.width, CV_8UC3,
+                   const_cast<uint8_t*>(image.data.data()), image.step);
+      stream_->Push(view.clone());
+      if (failed_) RCLCPP_INFO(get_logger(), "Stream submission resumed");
+      failed_ = false;
+      delay_ = 1s;
+    } catch (const std::exception&) {
+      // 3. 错误不得逃出 executor 回调，避免泄露可能包含凭据的 URL。
+      RCLCPP_WARN(get_logger(), "Stream %s failed at %ux%u; retry in %ld s",
+                  stream_ ? "submission" : "initialization",
+                  image.width, image.height, static_cast<long>(delay_.count()));
+      stream_.reset();
+      failed_ = true;
+      retry_at_ = Clock::now() + delay_;
+      delay_ = std::min(delay_ * 2, 30s);
+    }
+  }
+
+  const std::string url_;
+  const int fps_;
+  const std::string encoder_;
+  uint32_t width_ = 0;
+  uint32_t height_ = 0;
+  bool failed_ = false;
+  Clock::time_point retry_at_{};
+  std::chrono::seconds delay_{1};
   std::unique_ptr<pipeline::Stream> stream_;
   Subscription<Image> input_;
 };
@@ -327,30 +362,97 @@ class DiagnosticsNode final : public rclcpp::Node {
       : Node("diagnostics_node", options) {
     reports_ = create_publisher<Report>("/diagnostics", rclcpp::QoS(10).reliable());
     images_ = create_subscription<Image>("image_raw", kImages,
-        [this](const Image&) { last_image_ = Clock::now(); });
+        [this](const Image&) { image_stats_.Observe(); });
     tracks_ = create_subscription<Array>("tracks", kResults,
-        [this](const Array&) { last_track_ = Clock::now(); });
+        [this](const Array&) { track_stats_.Observe(); });
     timer_ = create_wall_timer(1s, [this] {
+      // 同一互斥回调组串行更新。按实际窗口长度计算，避免定时器延迟造成偏差。
+      const auto end = Clock::now();
+      const double seconds = std::chrono::duration<double>(end - start_).count();
+      if (seconds <= 0) return;
       Report report;
       report.header.stamp = now();
-      AddStatus(&report, "image_raw", last_image_);
-      AddStatus(&report, "tracks", last_track_);
+      AddTopic(report, "image_raw", image_stats_, end, seconds);
+      AddTopic(report, "tracks", track_stats_, end, seconds);
+      AddResources(report, seconds);
+      start_ = end;
       reports_->publish(report);
     });
   }
 
  private:
-  void AddStatus(Report* report, const std::string& topic, Clock::time_point last) {
-    auto& item = report->status.emplace_back();
-    item.name = std::string(get_namespace()) + "/" + topic;
-    item.hardware_id = get_namespace();
-    bool stale = last == Clock::time_point{} || Clock::now() - last > 2s;
-    item.level = stale ? item.STALE : item.OK;
-    item.message = stale ? "No recent messages" : "Receiving";
+  using Status = diagnostic_msgs::msg::DiagnosticStatus;
+
+  struct TopicStats {
+    Clock::time_point last{};
+    uint64_t received = 0;
+
+    void Observe() {
+      last = Clock::now();
+      ++received;
+    }
+  };
+
+  static void Metric(Status& status, const char* name, double value) {
+    auto& entry = status.values.emplace_back();
+    entry.key = name;
+    entry.value = std::to_string(value);
   }
 
-  Clock::time_point last_image_{};
-  Clock::time_point last_track_{};
+  Status& AddStatus(Report& report, const char* name) {
+    auto& status = report.status.emplace_back();
+    std::string prefix = get_namespace();
+    if (prefix.back() != '/') prefix += '/';
+    status.name = prefix + name;
+    status.hardware_id = get_namespace();
+    return status;
+  }
+
+  void AddTopic(Report& report, const char* topic, TopicStats& stats,
+                Clock::time_point end, double seconds) {
+    auto& item = AddStatus(report, topic);
+    const bool missing = stats.last == Clock::time_point{};
+    const auto age = end - stats.last;
+    const bool stale = missing || age > 2s;
+    item.level = stale ? item.STALE : item.OK;
+    item.message = stale ? "No recent messages" : "Receiving";
+    Metric(item, "fps", stats.received / seconds);
+    Metric(item, "last_receive_age_ms", missing ? -1.0 :
+        std::chrono::duration<double, std::milli>(age).count());
+    stats.received = 0;
+  }
+
+  static double CpuSeconds() {
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) != 0) return -1;
+    const auto& user = usage.ru_utime;
+    const auto& system = usage.ru_stime;
+    return user.tv_sec + system.tv_sec + (user.tv_usec + system.tv_usec) * 1e-6;
+  }
+
+  void AddResources(Report& report, double seconds) {
+    // 只统计当前进程，组合部署时包含同一容器进程里的所有组件。
+    auto& item = AddStatus(report, "diagnostics_process");
+    const double cpu = CpuSeconds();
+    const long page_size = sysconf(_SC_PAGESIZE);
+    uint64_t pages, resident;
+    std::ifstream memory("/proc/self/statm");
+    if (cpu < 0 || cpu_start_ < 0 || page_size <= 0 || !(memory >> pages >> resident)) {
+      item.level = item.WARN;
+      item.message = "Process metrics unavailable";
+    } else {
+      item.level = item.OK;
+      item.message = "Process metrics available";
+      Metric(item, "cpu_percent_one_core", 100 * (cpu - cpu_start_) / seconds);
+      Metric(item, "rss_mib", resident * static_cast<double>(page_size) / 1048576);
+    }
+    cpu_start_ = cpu;
+  }
+
+  Clock::time_point start_ = Clock::now();
+  double cpu_start_ = CpuSeconds();
+  TopicStats image_stats_;
+  TopicStats track_stats_;
   Publisher<Report> reports_;
   Subscription<Image> images_;
   Subscription<Array> tracks_;

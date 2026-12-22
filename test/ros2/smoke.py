@@ -7,6 +7,7 @@ import time
 import unittest
 
 from ament_index_python.packages import get_package_prefix
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
@@ -100,6 +101,57 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].event_name, 'Seen')
         self.assertEqual(events[0].key, frame.key)
+
+
+    def test_diagnostics_and_retry(self):
+        # 1. 空地址触发初始化异常。仅用已知无效配置，不请求外部服务。
+        os.environ['ROS_LOCALHOST_ONLY'] = '1'
+        rclpy.init()
+        self.addCleanup(rclpy.shutdown)
+        node = rclpy.create_node('univision_diagnostics_smoke')
+        self.addCleanup(node.destroy_node)
+        reports = []
+        node.create_subscription(DiagnosticArray, '/diagnostics', reports.append, 10)
+        raw = node.create_publisher(Image, 'image_raw', qos_profile_sensor_data)
+        annotated = node.create_publisher(
+            Image, 'image_annotated', qos_profile_sensor_data)
+        directory = Path(get_package_prefix('univision_ros')) / 'lib/univision_ros'
+        self.addCleanup(_stop, subprocess.Popen([directory / 'diagnostics_node']))
+        stream = subprocess.Popen([directory / 'stream_node'],
+                                  stderr=subprocess.PIPE, text=True)
+        self.addCleanup(stream.stderr.close)
+        self.addCleanup(_stop, stream)
+        frame, _ = _fixture()
+
+        # 2. 连续发布覆盖多个采样窗口和至少一次重试。
+        deadline = time.monotonic() + 10
+        while not all((raw.get_subscription_count(),
+                       annotated.get_subscription_count())):
+            self.assertLess(time.monotonic(), deadline, '节点发现超时')
+            rclpy.spin_once(node, timeout_sec=0.1)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            raw.publish(frame.image)
+            annotated.publish(frame.image)
+            rclpy.spin_once(node, timeout_sec=0.05)
+        self.assertIsNone(stream.poll())
+        _stop(stream)
+        self.assertGreaterEqual(
+            stream.stderr.read().count('Stream initialization failed'), 2)
+
+        # 3. 输入有流量，跟踪无消息，资源统计仅覆盖诊断进程。
+        self.assertTrue(reports)
+        statuses = {s.name: s for s in reports[-1].status}
+        self.assertEqual(statuses['/tracks'].level, DiagnosticStatus.STALE)
+        image = statuses['/image_raw']
+        self.assertEqual(image.level, DiagnosticStatus.OK)
+        values = {v.key: float(v.value) for v in image.values}
+        self.assertGreater(values['fps'], 0)
+        self.assertGreaterEqual(values['last_receive_age_ms'], 0)
+        process = statuses['/diagnostics_process']
+        values = {v.key: float(v.value) for v in process.values}
+        self.assertGreater(values['rss_mib'], 0)
+        self.assertGreaterEqual(values['cpu_percent_one_core'], 0)
 
 
 if __name__ == '__main__':

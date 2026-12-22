@@ -27,11 +27,19 @@ ros2 launch univision_ros pipeline.launch.py model:=/models/yolo.onnx mode:=comp
 - 每路各节点应同时重启，进程重建会使设备会话号重新计数。验收时核对两种部署下同一帧的 Header、原图像素坐标、轨迹 ID 和事件 ID，并验证断流重连不会跨会话绘制。
 - 项目使用 MIT 许可。ROS 包维护邮箱仍为占位，发布到包索引前须补齐。
 
+## 诊断与重试
+
+- image_raw 和 tracks 每秒报告实际窗口平均接收频率 `fps`，以及按本地单调时钟计算的末次接收距今毫秒数 `last_receive_age_ms`。未接收时为 -1。此指标仅反映接收活动，不能推算采集到发布的延迟。
+- diagnostics_process 统计诊断进程的 `rss_mib` 和按单核折算的 `cpu_percent_one_core`，多线程时可超过 100%。组件部署覆盖同一进程内全部节点，独立部署只覆盖诊断节点。读取失败时返回 WARN。
+- 推流初始化或提交异常时丢弃当前帧并记录阶段和尺寸，退避 1、2、4 秒直至最大 30 秒，到期收到新帧时重建。恢复提交后清零退避，异步 RTSP 断线另由底层推流管线重连。
+
 ## 容器验证记录
 
 2026-12-22，Linux amd64，Ubuntu 22.04.5，Humble，镜像 `univision:ros2-amd64`，ID 前缀 `d08c5161dbdb`。基础镜像另装了不兼容的 Fast CDR，首次构建生成的 C++ 消息出现 `getState` 缺失，指定上文的 fastcdr_DIR 后两个包均完成 Release 构建。该次构建未启用推理 SDK。
 
 在隔离网络、`ROS_LOCALHOST_ONLY=1` 下，独立运行 tracking_node、visualization_node、event_node，对相同帧键的 100×100 黑图及类别 1 的单框检测重复发布 10 次，收到 1 张带绘制像素的图和 1 个目标出现事件。组件容器另行成功加载 VisualizationNode 和 TrackingNode，启动文件可列出参数。未覆盖真机、模型推理、推流或完整多节点长稳。
+
+追加验证中，两个包重新编译成功，两个离线测试均通过。另将 DiagnosticsNode 和 StreamNode 加载到同一组件容器，向空推流地址提交 12 张 2×2 BGR8 图，日志依次报告 1 秒和 2 秒重试，两个节点均保持可查询。
 
 ## 不接硬件复现烟测
 
