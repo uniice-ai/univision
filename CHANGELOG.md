@@ -7,7 +7,7 @@
 Add:
 1. 新增原图与带框 RTSP 双路订阅测试，覆盖 CPU 软件编码和 RTX 硬件编码。
 2. 增加双路断流恢复测试，检查停服期间的检测序号和重连后的两路画面。
-3. 将 MediaMTX v1.21.3 源码迁至 media_server/mediamtx，部署和测试共用仓库内配置。
+3. 在 media_server 中提供 MediaMTX v1.21.3 的 Linux amd64 可执行文件和运行配置，源码保留在 third_libs/mediamtx。
 
 Fix:
 1. 修复 Jetson 和 RK 编码器忽略目标码率和 GOP 的问题，统一示例中的媒体服务名。

@@ -17,10 +17,8 @@ fetch() {
     mv "$work/archive" "$path"
   fi
   echo "$sha  $path" | sha256sum -c -
-  local target="$name"
-  if [[ $name == mediamtx ]]; then target=../media_server/mediamtx; fi
-  mkdir -p "$target"
-  tar --no-same-owner --skip-old-files --strip-components=1 -xf "$path" -C "$target"
+  mkdir -p "$name"
+  tar --no-same-owner --skip-old-files --strip-components=1 -xf "$path" -C "$name"
 }
 
 for manifest in common.tsv inference.tsv; do
