@@ -22,6 +22,8 @@ auto padded = processor->Letterbox(crop, {640, 640}, 114);
 
 输出拥有独立主机内存，保留采集键和接收时间。padded.content 记录原图有效区域。ConvertColor 支持输出 RGB8、BGR8 或 Gray8。NV12 与 NV21 输入必须使用偶数宽高，同一只读缓冲内明确描述两个不重叠平面的字节偏移、跨度和长度。此接口未实现 DMA-BUF。
 
+启用 `UNIVISION_WITH_CUDA=ON` 并映射 GPU 后，将示例中的 `MakeOpenCvProcessor()` 换成 `MakeCudaProcessor()` 即可使用相同接口。裁剪只上传选区，缩放、填充和 BGR 转 RGB 或灰度在设备上执行。其他输入格式先在主机转换为 BGR。每次调用同步返回主机帧，详见[数据流与测试](../design/DES-0023.md)。
+
 ## 模型输入
 
 在 channels 的每个通道中用 preprocess 选择图像处理方式，backend 单独选择推理引擎。以下示例使用同一个 ONNX 模型验证 CPU 与 CUDA 两条路径，需要启用 UNIVISION_WITH_CUDA 和 UNIVISION_WITH_ONNX 的镜像并映射 GPU。

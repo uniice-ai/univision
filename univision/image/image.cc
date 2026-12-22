@@ -7,6 +7,7 @@
 #include <string>
 
 #ifdef UV_OPENCV
+#include "univision/image/bgr_view.h"
 #include "univision/image/opencv.h"
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -93,7 +94,7 @@ cv::Mat View(const ImageFrame& src, int plane, int rows, int cols, int type) {
   return cv::Mat(rows, cols, type, data, rows == 1 ? 0 : p.stride);
 }
 
-// RGB 视图仅在预处理期间借用。BGR 画布必须独立于输入，供下游绘制。
+// 格式相同时只读借用输入，调用方若要绘制需先复制。
 cv::Mat ReadColor(const ImageFrame& src, PixelFormat target) {
   const auto& p = src.planes.front();
   const bool bgr = target == PixelFormat::kBgr8;
@@ -139,7 +140,7 @@ cv::Mat ReadColor(const ImageFrame& src, PixelFormat target) {
   }
   CheckRows(p, src.width * channels, src.height);
   const auto raw = View(src, 0, src.height, src.width, CV_8UC(channels));
-  if (src.format == target) return bgr ? raw.clone() : raw;
+  if (src.format == target) return raw;
   cv::cvtColor(raw, result, code);
   return result;
 }
@@ -264,9 +265,14 @@ Letterbox TensorProcessor::Prepare(const ImageFrame& src, int width, int height,
 }  // namespace
 
 #ifdef UV_OPENCV
-cv::Mat CopyBgr(const ImageFrame& frame) {
+cv::Mat internal::ReadBgr(const ImageFrame& frame) {
   CheckFrame(frame);
   return ReadColor(frame, PixelFormat::kBgr8);
+}
+
+cv::Mat CopyBgr(const ImageFrame& frame) {
+  auto pixels = internal::ReadBgr(frame);
+  return frame.format == PixelFormat::kBgr8 ? pixels.clone() : pixels;
 }
 #endif
 

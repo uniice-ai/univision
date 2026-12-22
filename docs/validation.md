@@ -269,3 +269,7 @@ Linux amd64，断网 univision:dev-cpu-amd64 容器，CMake Release。最小配�
 ## 多张量推理
 
 Linux amd64 Docker 内最小构建 14/14、CPU 22/22、RTX 25/25。ONNX Runtime 与 TensorRT 均通过双输入双输出数值检查和 YOLO 回放，TensorRT 测试先转换同一份 ONNX。ROS 2 Humble 3/3，同步与回放脚本通过。详见[复现方法](design/DES-0022.md)。
+
+## CUDA 通用图像处理
+
+Linux amd64 Docker 使用 univision:dev-cpu-amd64，CPU 22/22、RTX 25/25。RTX 挂载 CUDA SDK 和 GPU，架构 120。确认 CudaProcessor 四项用例全部执行，覆盖带偏移的 BGR 原始跨度、ROI、颜色、元数据、缩放、奇数填充和错误输入。ONNX Runtime 与 TensorRT 回放通过。未测设备常驻路径或加速比。见[验证方法](design/DES-0023.md)。

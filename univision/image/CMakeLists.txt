@@ -1,5 +1,5 @@
 option(UNIVISION_WITH_OPENCV "Enable OpenCV image conversion and pipeline" OFF)
-option(UNIVISION_WITH_CUDA "Enable CUDA letterbox" OFF)
+option(UNIVISION_WITH_CUDA "Enable CUDA image transforms and tensor preprocessing" OFF)
 option(UNIVISION_WITH_RGA "Enable RGA resize" OFF)
 if(UNIVISION_WITH_CUDA AND UNIVISION_WITH_RGA)
   message(FATAL_ERROR "Choose one image accelerator")

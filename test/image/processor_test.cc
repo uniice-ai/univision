@@ -1,4 +1,5 @@
 #include "univision/image/processor.h"
+#include "univision/image/opencv.h"
 
 #include <gtest/gtest.h>
 
@@ -7,6 +8,19 @@
 
 namespace uniice::vision::image {
 namespace {
+
+TEST(ImageProcessor, DrawingCopyCannotModifyBorrowedBgr) {
+  core::ImageFrame src;
+  src.format = core::PixelFormat::kBgr8;
+  src.width = src.height = 1;
+  src.planes = {{0, 3, 3}};
+  auto bytes = std::make_shared<core::Buffer>(3);
+  bytes->data()[0] = 42;
+  src.buffer = bytes;
+  auto canvas = CopyBgr(src);
+  canvas.data[0] = 0;
+  EXPECT_EQ(bytes->data()[0], 42);
+}
 
 TEST(ImageProcessor, GeometryAndFrameOwnership) {
   core::ImageFrame src;
