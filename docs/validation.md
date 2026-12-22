@@ -389,3 +389,7 @@ Linux amd64，univision:dev-cpu-amd64，RTX 5060，隔离网络内的 MediaMTX�
 - univision:ros2-amd64 内使用 Humble 合成单像素图像，接收端生成带时间戳、延迟和字节数的 CSV。无发布者时返回非零退出码并报告 received=0。
 
 本次没有运行多路、长稳、压力、跨机、真实现场或板端任务。平台与容器资源脚本仅检查语法，未验证完整现场编排。
+
+## A10 · 启动入口复验
+
+Linux amd64 断网容器。univision:dev-cpu-amd64 中独立构建命令行程序，版本和配置 CTest 3/3。univision:ros2-amd64 使用 Humble、ONNX Runtime 1.20.1，三个包构建完成，CTest 3/3，sync.py 和 replay.py 通过。bringup.py 的入口检查和无轨迹绘制两项通过。launch_replay.py 使用 vtest.avi 分别在 process 和 component 运行，关闭跟踪、进程内通信和推流。两个命名空间均收到带框图像，未发现跟踪、事件或推流节点。未提供相机标定文件，未验证内参。

@@ -188,7 +188,12 @@ class VisualizationNode final : public rclcpp::Node {
         [this](Frame::ConstSharedPtr frame) {
           if (Valid(frame->image)) Draw(sync_.ImageArrived(frame, Clock::now()));
         });
-    tracks_ = create_subscription<Boxes>("internal/tracks", kResults,
+    // 检测框没有轨迹 ID。按输入类型选择话题和绘制选项，避免伪造 ID。
+    const bool tracking = declare_parameter<bool>("use_tracking", true);
+    render_.track_id = tracking;
+    render_.trajectory = tracking;
+    tracks_ = create_subscription<Boxes>(
+        tracking ? "internal/tracks" : "internal/detections", kResults,
         [this](Boxes::ConstSharedPtr boxes) {
           Draw(sync_.ResultArrived(boxes, Clock::now()));
         });
@@ -232,13 +237,14 @@ class VisualizationNode final : public rclcpp::Node {
     reports_->publish(report);
   }
 
-  static bool DecodeTracks(const Boxes& boxes, std::vector<analytics::Track>* tracks) {
+  bool DecodeTracks(const Boxes& boxes, std::vector<analytics::Track>* tracks) {
     if (!boxes.paths.empty() && boxes.paths.size() != boxes.boxes.detections.size()) {
       return false;
     }
     for (const auto& det : boxes.boxes.detections) {
       auto& track = tracks->emplace_back();
-      if (!Parse(det.id, &track.id) || !Decode(det, &track.box)) return false;
+      if (render_.track_id && !Parse(det.id, &track.id)) return false;
+      if (!Decode(det, &track.box)) return false;
       track.state = analytics::State::kActive;
       if (boxes.paths.empty()) continue;
       // 轨迹来自跟踪器的原图中心点，核对 ID 再绘制，防止不同目标串线。
@@ -262,7 +268,7 @@ class VisualizationNode final : public rclcpp::Node {
       return;
     }
     // 唯一一次绘制，JPEG 与推流复用同一带框图像，时间戳属于底图。
-    auto image = pipeline::Render(ToFrame(*match.frame), tracks);
+    auto image = pipeline::Render(ToFrame(*match.frame), tracks, {}, render_);
     if (image.empty()) return;
     const auto& header = match.frame->image.header;
     annotated_->publish(ToImage(image, header));
@@ -275,6 +281,7 @@ class VisualizationNode final : public rclcpp::Node {
   }
 
   FrameSync sync_;
+  pipeline::RenderOptions render_;
   uint64_t invalid_ = 0;
   Clock::time_point next_report_ = Clock::now() + 1s;
   Publisher<Image> annotated_;
@@ -381,7 +388,8 @@ class DiagnosticsNode final : public rclcpp::Node {
     reports_ = create_publisher<Report>("/diagnostics", rclcpp::QoS(10).reliable());
     images_ = create_subscription<Image>("image_raw", kImages,
         [this](const Image&) { image_stats_.Observe(); });
-    tracks_ = create_subscription<Array>("tracks", kResults,
+    result_topic_ = declare_parameter<bool>("use_tracking", true) ? "tracks" : "detections";
+    tracks_ = create_subscription<Array>(result_topic_, kResults,
         [this](const Array&) { track_stats_.Observe(); });
     timer_ = create_wall_timer(1s, [this] {
       // 同一互斥回调组串行更新。按实际窗口长度计算，避免定时器延迟造成偏差。
@@ -391,7 +399,7 @@ class DiagnosticsNode final : public rclcpp::Node {
       Report report;
       report.header.stamp = now();
       AddTopic(report, "image_raw", image_stats_, end, seconds);
-      AddTopic(report, "tracks", track_stats_, end, seconds);
+      AddTopic(report, result_topic_.c_str(), track_stats_, end, seconds);
       AddResources(report, seconds);
       start_ = end;
       reports_->publish(report);
@@ -400,6 +408,8 @@ class DiagnosticsNode final : public rclcpp::Node {
 
  private:
   using Status = diagnostic_msgs::msg::DiagnosticStatus;
+
+  std::string result_topic_;
 
   struct TopicStats {
     Clock::time_point last{};

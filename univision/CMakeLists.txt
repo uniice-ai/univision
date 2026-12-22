@@ -37,4 +37,10 @@ if(PROJECT_IS_TOP_LEVEL)
   add_subdirectory(version)
   add_executable(univision main.cc)
   target_link_libraries(univision PRIVATE univision_app univision::version)
+  # 兼容原案的可执行文件名。使用同目录相对链接，复制到运行镜像后仍然有效。
+  add_custom_command(TARGET univision POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E create_symlink
+            "$<TARGET_FILE_NAME:univision>" "$<TARGET_FILE_DIR:univision>/univision_app"
+    BYPRODUCTS "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/univision_app"
+    VERBATIM)
 endif()
