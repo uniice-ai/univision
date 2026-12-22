@@ -1,4 +1,5 @@
 #include "conversions.h"
+#include "event_outbox.h"
 #include "frame_sync.h"
 
 #include <sys/resource.h>
@@ -78,7 +79,7 @@ class TrackingNode final : public rclcpp::Node {
         engine_(declare_parameter<std::string>("rules", "events: []")) {
     tracks_ = create_publisher<Array>("tracks", kResults);
     keyed_ = create_publisher<Boxes>("internal/tracks", kResults);
-    events_ = create_publisher<Trigger>("internal/events", kEvents);
+    events_ = MakeEventOutbox(*this, "internal/events");
     input_ = create_subscription<Boxes>("internal/detections", kResults,
         [this](const Boxes& input) { Process(input); });
   }
@@ -128,21 +129,21 @@ class TrackingNode final : public rclcpp::Node {
         msg.class_names.push_back(event.class_name);
         msg.confidence = event.confidence;
       }
-      events_->publish(msg);
+      events_->Push(std::move(msg));
     }
   }
 
   analytics::Engine engine_;
   Publisher<Array> tracks_;
   Publisher<Boxes> keyed_;
-  Publisher<Trigger> events_;
+  std::unique_ptr<EventOutbox> events_;
   Subscription<Boxes> input_;
 };
 
 class EventNode final : public rclcpp::Node {
  public:
   explicit EventNode(const Options& options) : Node("event_node", options) {
-    output_ = create_publisher<Trigger>("/univision/event/trigger", kEvents);
+    output_ = MakeEventOutbox(*this, "/univision/event/trigger");
     input_ = create_subscription<Trigger>("internal/events", kEvents,
         [this](const Trigger& event) {
           // 事件主键保留来源、会话、帧号和规则，计数事件不关联具体目标。
@@ -151,12 +152,12 @@ class EventNode final : public rclcpp::Node {
               + "/" + std::to_string(msg.key.sequence) + "/"
               + std::to_string(msg.key.timestamp_ns) + "/" + msg.rule_id + "/"
               + (msg.track_ids.empty() ? "0" : msg.track_ids.front());
-          output_->publish(msg);
+          output_->Push(std::move(msg));
         });
   }
 
  private:
-  Publisher<Trigger> output_;
+  std::unique_ptr<EventOutbox> output_;
   Subscription<Trigger> input_;
 };
 
