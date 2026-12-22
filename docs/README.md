@@ -4,7 +4,7 @@
 
 [版本档案](releases/README.md) · [变更记录](../CHANGELOG.md)
 
-[当前流水线](wiki/pipeline.md) · [容器部署](wiki/deployment.md) · [验证记录](validation.md)
+[当前流水线](wiki/pipeline.md) · [容器部署](wiki/deployment.md) · [验证记录](validation.md) · [按测试项归档](acceptance/README.md)
 
 | 阅读目的 | 入口 |
 | --- | --- |
