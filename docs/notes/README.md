@@ -17,3 +17,5 @@
 [二维图像裁剪的行跨度](media/image-stride.md) · 检查偏移、末行边界与隐式复制。
 
 [多路回放的吞吐量](media/replay-throughput.md) · 整进程时间、通道窗口与实时采集的区别。
+
+[怎样识别 RTSP 重连后的新画面](media/rtsp-restart.md) · 协议、帧序号与会话内时间戳。
