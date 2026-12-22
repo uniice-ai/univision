@@ -2,6 +2,16 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[Unreleased]
+
+Add:
+1. 增加 V4L2 设备只读枚举，按像素格式报告分辨率和帧率。
+
+Docs:
+1. 补充[设备能力查询与短测方法](docs/wiki/camera-soak.md)和[720p MJPEG 实测记录](docs/validation.md)。
+
+---
+
 [v1.0.0-rc] - 2026-12-22
 
 Add:
