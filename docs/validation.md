@@ -226,3 +226,11 @@ amd64 断网容器 `univision:dev-yolo-cpu-amd64`，Ultralytics 8.3.228、PyTorc
 - 跟踪和规则分别只链接对应算法库进行测试。独立规则覆盖外部轨迹、乱序、会话重置和非法快照。
 - 四项 ELF 直接依赖检查通过。将组合库当作跟踪库提交给检查脚本时，脚本检出对跟踪库的依赖并按预期失败。
 - Humble 初次复验未设置外部 ONNX SDK 的库路径，camera_node_test 无法加载 libonnxruntime.so.1。按[更新后的环境设置](../ros2/README.md)复测通过。
+
+## 输入边界复验（2026-12-22）
+
+- 模块拆分提交 24ff4ef0105a 在 amd64 的 univision:check-cpu-amd64 和 univision:check-rtx-amd64 均通过 [发布镜像检查](../test/release/verify.sh)，确认四个新库随镜像交付。关闭 OpenCV 和所有推理后端，仅构建 tracking 与 event 测试，两个库的单测和依赖检查共 4/4。Humble 节点启动、轨迹状态及事件确认复测通过。
+- UV-073 使用 univision:dev-cpu-amd64 模拟重复、迟到、半圈边界、多次回绕和启流重置。按[短测命令](wiki/camera-soak.md)用 /dev/video0 采集 1280×720 MJPEG 10 秒，共 283 帧，首末帧间 29.83 FPS，序号缺口 1，非法帧 0，重连 0。只记录统计，未在硬件上等待回绕。
+- UV-074 在 univision:dev-cpu-amd64 完成 CPU 20/20 和映射 RTX 5060 后的 21/21 CTest，包含错误布局、加载失败保留旧模型、矩形网格和真实权重回放。univision:dev-yolo-cpu-amd64 的 13 项 Python 测试通过。重新训练并导出单类 96×96 模型后，C++ CPU 回放处理两帧，无丢帧。
+
+Humble 在同一修复分支重建后，CTest 3/3、帧同步与 ONNX 节点回放通过。
