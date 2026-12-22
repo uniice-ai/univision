@@ -1,3 +1,5 @@
+#include <chrono>
+#include <thread>
 #include <iostream>
 
 #include <opencv2/core.hpp>
@@ -13,12 +15,22 @@ int CountGreen(const cv::Mat& image) {
   return cv::countNonZero(mask);
 }
 
+// MediaMTX 启动与两个推流线程重新注册的时间不同，只有建立连接允许重试。
+bool Subscribe(const char* url, cv::VideoCapture* reader) {
+  for (int attempt = 0; attempt < 20; ++attempt) {
+    if (reader->open(url, cv::CAP_FFMPEG)) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  }
+  return false;
+}
+
 }  // namespace
 
 int main() {
   // 1. 两个订阅保持同时打开，交替读取，防止只验证了单路启动。
-  cv::VideoCapture raw("rtsp://media:8554/raw", cv::CAP_FFMPEG);
-  cv::VideoCapture annotated("rtsp://media:8554/annotated", cv::CAP_FFMPEG);
+  cv::VideoCapture raw, annotated;
+  if (!Subscribe("rtsp://media:8554/raw", &raw) ||
+      !Subscribe("rtsp://media:8554/annotated", &annotated)) return 4;
   for (int i = 0; i < 15; ++i) {
     cv::Mat first, second;
     if (!raw.read(first) || !annotated.read(second)) return 1;
