@@ -6,6 +6,8 @@
 
 [当前流水线](wiki/pipeline.md) · [容器部署](wiki/deployment.md) · [验证记录](validation.md) · [按测试项归档](acceptance/README.md)
 
+[启动参数与别名](design/DES-0032.md) · [启动需求](req/REQ-0032.md)
+
 | 阅读目的 | 入口 |
 | --- | --- |
 | 微调 YOLO 并部署 | [需求拆分](req/REQ-0016.md) · [设计](design/DES-0016.md) · [操作指南](../univision_yolo/README.md) |

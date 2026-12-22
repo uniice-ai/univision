@@ -28,6 +28,15 @@ def _nodes(context):
     def value(name):
         return LaunchConfiguration(name).perform(context)
 
+    # 1. 平台只提供缺省值，允许在同一硬件上显式选择 CPU 基线。
+    platform = value('platform')
+    backend = value('backend') or {
+        'cpu': 'onnx', 'rtx': 'tensorrt', 'jetson': 'tensorrt', 'rk3588': 'rknn',
+    }[platform]
+    suffix = {'onnx': 'onnx', 'tensorrt': 'engine', 'rknn': 'rknn'}[backend]
+    model = value('model') or f'model/yolov8n.{suffix}'
+    tracking = value('enable_tracking') == 'true'
+    selected = value('node')
     namespace = value('namespace')
     params = {
         'Camera': {
@@ -41,7 +50,7 @@ def _nodes(context):
             'camera_info_url': value('camera_info_url'),
         },
         'Detection': {
-            'model': value('model'), 'backend': value('backend'),
+            'model': model, 'backend': backend,
             'preprocess': value('preprocess'),
         },
         'Tracking': {
@@ -50,24 +59,37 @@ def _nodes(context):
         },
         'Event': {},
         'Visualization': {
+            'use_tracking': tracking,
             'sync_mode': value('sync_mode'),
             'cache_capacity': int(value('cache_capacity')),
             'timeout_ms': int(value('timeout_ms')),
             'preview_ms': int(value('preview_ms')),
         },
-        'Diagnostics': {},
+        'Diagnostics': {'use_tracking': tracking},
     }
     # 空字符串表示不调整设备，显式传入的零增益必须保留。
     for key in ('exposure_100us', 'gain'):
         control = value(key)
         if control:
             params['Camera'][key] = int(control)
-    if value('url'):
+    # 2. 关闭跟踪后，绘制和诊断使用检测结果，不再启动依赖轨迹的事件节点。
+    if not tracking:
+        del params['Tracking']
+        del params['Event']
+    rtsp = value('enable_rtsp')
+    if rtsp == 'true' or (rtsp == 'auto' and (value('url') or selected == 'stream')):
         stream = {
             key: ParameterValue(value('stream_' + key), value_type=type(default))
             for key, default in _STREAM_DEFAULTS.items()
         }
-        params['Stream'] = {'url': value('url'), **stream}
+        params['Stream'] = {'url': value('url') or 'rtsp://media:8554/front', **stream}
+
+    # 3. 单节点与整条流水线共享同一份参数转换逻辑。
+    if selected != 'all':
+        name = selected.capitalize()
+        if name not in params:
+            raise ValueError(f'Cannot launch disabled node: {selected}')
+        params = {name: params[name]}
 
     if value('mode') == 'process':
         return [
@@ -82,7 +104,7 @@ def _nodes(context):
             plugin=f'uniice::vision::ros::{name}Node',
             namespace=namespace,
             parameters=[parameters],
-            extra_arguments=[{'use_intra_process_comms': True}])
+            extra_arguments=[{'use_intra_process_comms': value('use_intra_process') == 'true'}])
         for name, parameters in params.items()
     ]
     return [
@@ -107,7 +129,7 @@ def generate_launch_description():
         'camera_id': '0',
         'frame_id': 'front_optical',
         'camera_info_url': '',
-        'backend': 'onnx',
+        'model': '',
         'preprocess': 'auto',
         'sync_mode': 'exact',
         'cache_capacity': '8',
@@ -120,7 +142,19 @@ def generate_launch_description():
            for key, default in _STREAM_DEFAULTS.items()},
     }
     return LaunchDescription([
-        DeclareLaunchArgument('model'),
+        DeclareLaunchArgument('node', default_value='all', choices=[
+            'all', 'camera', 'detection', 'tracking', 'event', 'visualization',
+            'stream', 'diagnostics']),
+        DeclareLaunchArgument('platform', default_value='cpu',
+                              choices=['cpu', 'rtx', 'jetson', 'rk3588']),
+        DeclareLaunchArgument('backend', default_value='',
+                              choices=['', 'onnx', 'tensorrt', 'rknn']),
+        DeclareLaunchArgument('enable_tracking', default_value='true',
+                              choices=['true', 'false']),
+        DeclareLaunchArgument('enable_rtsp', default_value='auto',
+                              choices=['auto', 'true', 'false']),
+        DeclareLaunchArgument('use_intra_process', default_value='true',
+                              choices=['true', 'false']),
         DeclareLaunchArgument('source_type', default_value='device',
                               choices=['device', 'directory', 'video', 'image']),
         DeclareLaunchArgument('mode', default_value='component',

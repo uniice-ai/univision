@@ -1,6 +1,6 @@
 # ROS 2 Humble 适配
 
-两个独立 ament 包。主程序无需 ROS。以下命令仅供已配置的 Linux amd64 开发容器使用，工作目录为仓库根。依赖 Humble、colcon、camera_info_manager、vision_msgs、diagnostic_msgs、rclcpp_components、launch_ros、OpenCV 4、GStreamer、核心 C++ 依赖和所选推理 SDK。运行时需映射已获授权的相机设备，挂载模型和标定文件。容器验证范围见文末。
+三个 ament 包，分别提供消息、节点与启动入口。主程序无需 ROS。以下命令仅供已配置的 Linux amd64 开发容器使用，工作目录为仓库根。依赖 Humble、colcon、camera_info_manager、vision_msgs、diagnostic_msgs、rclcpp_components、launch_ros、OpenCV 4、GStreamer、核心 C++ 依赖和所选推理 SDK。运行时需映射已获授权的相机设备，挂载模型和标定文件。容器验证范围见文末。
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -202,3 +202,32 @@ FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/test/ros2/heartbeat_200ms.xml" python3 test
 DetectionNode 接受字符串参数 preprocess，可在 launch 中传入 `preprocess:=cpu`。可选值及对应构建要求见[预处理说明](../docs/wiki/image.md)。默认 auto，backend 仍单独指定推理引擎。
 
 在加载了工作区和 ONNX Runtime 搜索路径的 Humble 容器内，从仓库根执行 `bash test/ros2/preprocess.sh`，使用 bus.jpg 检查 process、component 两种方式的参数值和退出状态。该回放不涉及真实相机内参。
+
+## 分模块启动与排查
+
+在仓库根目录完成上方 colcon 构建，每个终端都加载 Humble 和工作区的 setup.bash。在开发容器中按需运行以下命令，使用同一 namespace。调试时先启动下游，最后启动输入。持续输入可用已授权的相机或视频。
+
+```bash
+ros2 launch univision_bringup visualization.launch.py enable_tracking:=false
+ros2 launch univision_bringup detection.launch.py model:=model/yolov8n.onnx
+ros2 launch univision_bringup camera.launch.py source_type:=video source_path:=dataset/vtest.avi
+ros2 launch univision_bringup stream.launch.py url:=rtsp://media:8554/front
+```
+
+上例直接绘制检测框。启用轨迹时将 visualization 的 enable_tracking 改为 true，并启动 tracking.launch.py。事件另启动 event.launch.py，规则通过 tracking 的 rules 传入。diagnostics.launch.py 的 enable_tracking 应与绘制节点一致。仅在媒体服务器可达时启动 stream。
+
+整条流水线使用以下入口。原有 univision_ros 包的同名入口仍然可用。
+
+```bash
+ros2 launch univision_bringup pipeline.launch.py platform:=cpu mode:=component \
+  source_type:=video source_path:=dataset/vtest.avi use_intra_process:=true \
+  enable_tracking:=true enable_rtsp:=false
+```
+
+- platform 取 cpu、rtx、jetson、rk3588，分别默认选 ONNX、TensorRT、TensorRT、RKNN。模型默认在 model 下，文件名为 yolov8n 加对应的 .onnx、.engine、.rknn 后缀。backend 和 model 可显式覆盖。需提前构建对应后端并准备模型。
+- mode 改为 process 使用独立进程。use_intra_process 只作用于组件。关闭跟踪时整条流水线省略跟踪和事件节点，绘制订阅 internal/detections，诊断统计 detections。
+- enable_rtsp 缺省为 auto，整条流水线传入 url 时启用。true 未指定地址时使用 rtsp://media:8554/front，false 强制关闭。单独启动 stream 时默认启用。
+
+使用 ros2 node list 核对节点，ros2 topic hz /univision/front/image_annotated 检查持续输出。无输出时先检查输入是否已播放结束、模型是否成功加载，以及绘制节点选择的话题是否有发布者。运行 python3 test/ros2/bringup.py 可在无相机、无模型环境验证入口安装和检测框绘制。
+
+准备好示例视频、ONNX 模型及运行库后，执行 `python3 test/ros2/launch_replay.py`。测试分别启动组件和独立进程，必须在 15 秒内发现四个业务节点并接收带框图像。测试会主动结束自己启动的进程。

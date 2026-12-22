@@ -14,6 +14,7 @@ if(UNIVISION_BUILD_TESTS)
       add_subdirectory(pipeline)
     endif()
     if(TARGET univision)
+      add_subdirectory(cli)
       foreach(flag IN ITEMS -v --version)
         add_test(NAME univision${flag} COMMAND univision "${flag}")
         set_tests_properties(univision${flag} PROPERTIES

@@ -75,7 +75,8 @@ if [[ $1 == rtx ]]; then
   sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/' "$region" >build/region.yaml
   region=build/region.yaml
 fi
-timeout 60 ./bin/univision "$region"
+test -L ./bin/univision_app
+timeout 60 ./bin/univision_app --config "$region"
 [[ $(wc -l <build/region-count.jsonl) == 1 ]]
 grep -Fq '"rule_id":101,"track_id":0,"name":"left_crowd"' build/region-count.jsonl
 echo "PASS $1 $2"
