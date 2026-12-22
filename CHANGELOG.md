@@ -2,6 +2,16 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
+[Unreleased]
+
+Add:
+1. 新增原图与带框 RTSP 双路订阅测试，覆盖 CPU 软件编码和 RTX 硬件编码。
+
+Docs:
+1. 补充[双路推流验证结果与复现步骤](docs/validation.md)。
+
+---
+
 [v1.0.0-beta] - 2026-12-22
 
 Add:
