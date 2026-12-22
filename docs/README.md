@@ -19,3 +19,14 @@
 原文第 1、13 章对应需求，第 2–10、14 章对应设计，第 11 章对应依赖，第 12 章对应路线图。原文作为来源快照保留，后续调整在对应正文追加修订依据。以 A1–A10 关联任务和验证证据。实际接口落地后再维护现状文档。
 
 ## [通用技术笔记](notes/README.md)
+
+## 感知流水线子需求
+- A2 [多路相机](req/REQ-0007.md) · [设计](design/DES-0007.md)
+- A3 [CPU 检测](req/REQ-0008.md) · [设计](design/DES-0008.md)
+- A4 [帧同步与绘制](req/REQ-0009.md) · [设计](design/DES-0009.md)
+- A5 [实时推流](req/REQ-0010.md) · [设计](design/DES-0010.md)
+- A6 [NVIDIA 加速](req/REQ-0011.md) · [设计](design/DES-0011.md)
+- A7 [RK3588 加速](req/REQ-0012.md) · [设计](design/DES-0012.md)
+- A8 [多目标跟踪](req/REQ-0013.md) · [设计](design/DES-0013.md)
+- A9 [事件检测](req/REQ-0014.md) · [设计](design/DES-0014.md)
+- A10 [交付与复现](req/REQ-0015.md) · [设计](design/DES-0015.md)
