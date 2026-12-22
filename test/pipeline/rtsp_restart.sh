@@ -40,7 +40,8 @@ cleanup() {
 trap cleanup EXIT
 network=$(docker network create --internal univision_test_stream_net)
 server=$(docker run -d --network "$network" --network-alias media \
-  -v "$PWD/media_server/mediamtx/mediamtx.yml:/mediamtx.yml:ro" \
+  -v "$PWD/media_server/mediamtx:/mediamtx:ro" \
+  -v "$PWD/media_server/mediamtx.yml:/mediamtx.yml:ro" \
   --name univision_test_mediamtx_amd64 "$media_image")
 
 wait_marker() {

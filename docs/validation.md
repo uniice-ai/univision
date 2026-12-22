@@ -141,6 +141,8 @@ UNIVISION_TEST_DUAL=1 UNIVISION_TEST_ENCODER=h264_nvenc bash test/pipeline/rtsp_
 
 ### UV-022 · MediaMTX 目录迁移复验
 
-2026-12-22，amd64 Docker 中确认固定镜像报告 v1.21.3。开发容器内使用缓存归档恢复至空目录，SHA-256 校验通过，解压内容与 [media_server/mediamtx](../media_server/mediamtx/) 逐文件一致。Compose 配置解析通过。
+2026-12-22，amd64 Docker 中确认固定镜像报告 v1.21.3。开发容器内使用缓存归档恢复至空目录，SHA-256 校验通过，解压内容与 [third_libs/mediamtx](../third_libs/mediamtx/) 逐文件一致。Compose 配置解析通过。
 
 只读挂载仓库配置后 CPU 双路重连测试共处理 375 帧，应用丢帧为零，停服期间检测序号 146 至 216。Humble 进程模式下输入、跟踪和标注各 167 帧，停服期间序号 54 至 81，重启前解码 23 至 25，重启后解码 139 至 141。重新发布路径就绪前客户端短暂返回 404，重试成功。
+
+目录修正后，源码和恢复脚本与迁移前提交 `afe78326` 一致。Compose、独立程序及 ROS 2 测试均只读挂载 [amd64 程序和配置](../media_server/README.md)。双路测试处理 405 帧，应用丢帧为零，停服期间检测序号从 162 增至 238。Humble 进程模式输入、跟踪和标注各 163 帧，断流前解码 21 至 23，恢复后解码 135 至 137。

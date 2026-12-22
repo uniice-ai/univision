@@ -28,7 +28,8 @@ common=(--network "$network" --user "$(id -u):$(id -g)" -e HOME=/tmp
 docker run --rm --name "$client" "${common[@]}" "$image" bash -ec '
   c++ -std=c++17 /workspace/test/ros2/stream_client.cc -o client $(pkg-config --cflags --libs opencv4)'
 id=$(docker run -d --name "$server" --network "$network" --network-alias media \
-  -v "$PWD/media_server/mediamtx/mediamtx.yml:/mediamtx.yml:ro" "$media_image")
+  -v "$PWD/media_server/mediamtx:/mediamtx:ro" \
+  -v "$PWD/media_server/mediamtx.yml:/mediamtx.yml:ro" "$media_image")
 containers+=("$id")
 id=$(docker run -d --name "$pipeline" "${common[@]}" \
   -v "$PWD/build/ros2/install:/workspace/build/ros2/install:ro" \
