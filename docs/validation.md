@@ -114,3 +114,21 @@ H.264 NVENC 的 720p 断连期间出现一次 GLib-GIO 套接字及输出流断�
 在 amd64 容器内用同一份 OpenCV vtest.avi 运行[视频配置](../config/video.yaml)，CPU ONNX Runtime 与 RTX TensorRT 均顺序处理 795 帧，应用丢帧为 0。每个后端另外读入仅含 bus.jpg 的示例目录，均处理 1 帧。测试使用本地文件，不映射实时设备。
 
 CPU 13/13 和 RTX 14/14 项 CTest 通过。目录测试同时放入不同尺寸、无扩展名、损坏、非图片和子目录文件，验证文件名顺序及不递归读取。视频测试覆盖 12.5 FPS 的 AVI、显式帧率覆盖与三帧 MJPEG。Humble 2/2 项 CTest 通过，包括目录回放的实际订阅和停止定时器后节点仍存活，另通过同步、烟测和模型回放。开发分支还验证了独立图像库、NV12 与 NV21 两平面的颜色、跨度和边界。
+
+## 2026-12-22 · UV-022 原图和带框 RTSP 同时订阅
+
+在 amd64 的 `univision:dev-cpu-amd64` 和脚本锁定的 MediaMTX 镜像中，使用内部 Docker 网络和 TCP。主程序通过 ONNX Runtime 反复处理 dataset/images/bus.jpg，分别向 raw、annotated 发布 810×1080 H.264，发送上限 15 FPS。两个解码器同时保持连接，各读取 15 帧。每对图像均检查尺寸，原图绿色像素不超过 500，带框图至少多 1000 个。此判据仅针对固定样图，不验证逐帧时间同步。
+
+| 构建与编码 | 读取帧对 | 主程序处理帧 | 应用丢帧 |
+| --- | ---: | ---: | ---: |
+| CPU 预处理、x264enc | 15 | 174 | 0 |
+| CUDA 预处理、h264_nvenc | 15 | 190 | 0 |
+
+运行前按[回放说明](wiki/pipeline.md)准备模型与样图。默认使用 deploy/univision，可通过 UNIVISION_TEST_DEPLOY 指向仓库内另一套构建产物。以下两条分别使用纯 CPU 和 RTX 构建。启用 CUDA 预处理的程序即使选择 ONNX 也需要 GPU 映射，首次未映射时推理失败。测试脚本根据编码器选择映射。
+
+```bash
+UNIVISION_TEST_DUAL=1 bash test/pipeline/rtsp_restart.sh
+UNIVISION_TEST_DUAL=1 UNIVISION_TEST_ENCODER=h264_nvenc bash test/pipeline/rtsp_restart.sh
+```
+
+双路模式验证并发发布与订阅。去掉 UNIVISION_TEST_DUAL 可独立复验单路断网重连。
