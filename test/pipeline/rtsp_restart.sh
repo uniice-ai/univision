@@ -77,6 +77,12 @@ client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
     ' stream-batch "${encoders[@]}")
 
 if [[ ${UNIVISION_TEST_DUAL:-0} == 1 ]]; then
+  wait_marker DUAL_READY
+  docker stop -t 2 "$server" >/dev/null
+  docker exec "$client" touch /tmp/server_down
+  wait_marker DUAL_OFFLINE_VERIFIED
+  docker start "$server" >/dev/null
+  docker exec "$client" touch /tmp/server_started
   status=$(docker wait "$client")
   exit "$status"
 fi
