@@ -26,7 +26,7 @@ endif()
 
 if(UNIVISION_TEST_REPLAY AND TARGET univision_pipeline AND TARGET tensor_model)
   add_executable(detection_parity detection_parity.cc)
-  target_link_libraries(detection_parity PRIVATE univision::detection yaml-cpp)
+  target_link_libraries(detection_parity PRIVATE univision::detection univision::replay yaml-cpp)
   set(processors cpu)
   if(UNIVISION_WITH_CUDA)
     list(APPEND processors cuda)

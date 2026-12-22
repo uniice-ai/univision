@@ -19,3 +19,5 @@
 [多路回放的吞吐量](media/replay-throughput.md) · 整进程时间、通道窗口与实时采集的区别。
 
 [怎样识别 RTSP 重连后的新画面](media/rtsp-restart.md) · 协议、帧序号与会话内时间戳。
+
+[自训检测模型的部署验证](media/training-parity.md) · 区分空输出、转换偏差和训练精度。
