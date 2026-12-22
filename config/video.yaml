@@ -1,0 +1,23 @@
+logging:
+  name: video
+  level: debug
+  console:
+    enabled: true
+channels:
+  - id: 0
+    source: {type: video, path: dataset/vtest.avi}
+    backend: onnx
+    score_threshold: 0.25
+    max_missing: 30
+    iou_threshold: 0.45
+    model: model/yolov8n.onnx
+    snapshot: build/video-first.jpg
+    rules:
+      events:
+        - id: 1
+          name: person
+          conditions:
+            operator: AND
+            rules:
+              - {type: class_filter, classes: [0]}
+              - {type: object_appear}

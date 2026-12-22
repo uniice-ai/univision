@@ -8,12 +8,26 @@
 4. 规则先筛选类别、置信度和来源，再计算区域、数量、越线或生命周期条件。组合支持 AND、OR。连续确认按帧计，滞留和冷却按毫秒计。跳帧清除连续确认进度。独立进程写事件日志，ROS 2 另发 EventTrigger。
 5. 仅对要求快照或推流的帧生成独立 BGR 画布。同步模式持有原帧直至返回，ROS 2 模式按帧键精确配对，缓存上限为每侧 8 项，匹配期限 500 毫秒。推流队列最多 3 帧，连接故障采用 1 至 30 秒退避。
 
+## 选择输入源
+
+每路使用一种输入配置。路径相对于容器内程序的工作目录。以下三项可直接替换通道中的 source 行，完整样例包含模型与阈值设置。
+
+| 输入 | 通道字段 | 完整示例 |
+| --- | --- | --- |
+| 实时相机 | `source: {type: device, path: /dev/video0}` | [camera.yaml](../../config/camera.yaml) |
+| 图片目录 | `source: {type: directory, path: dataset/images}` | [directory.yaml](../../config/directory.yaml) |
+| 本地视频 | `source: {type: video, path: dataset/vtest.avi}` | [video.yaml](../../config/video.yaml) |
+
+- 图片目录只处理当前层的普通文件，按文件名字节顺序升序处理，10.png 排在 2.png 前。忽略子目录、符号链接和非图片。通过 OpenCV 判断无扩展名图片，记录常见图片格式的损坏文件数 skipped_images。空目录或全部不可解码时启动失败。
+- 支持常见 AVI、MP4、MOV、MKV、WebM 和 MJPEG 文件，具体解码能力取决于容器内的 FFmpeg。独立模式不主动限速，虚拟时间按 fps 计算；未设置时优先取视频声明的帧率，图片默认每秒 30 帧。视频或目录读完一次即结束该通道。snapshot 只导出首张带框图，所有有效输入帧都会进入感知流程。
+- 单图可用 `source: {type: image, path: dataset/images/bus.jpg}`。旧版 file、device 字段仍有效，不能与 source 混用。实时设备必须由 Docker 映射，读取目录和视频无需设备权限。
+
 ## 通道配置
 
 | 字段 | 语义 |
 | --- | --- |
 | id | 相机数字 ID，同一进程不可重复 |
-| device 或 file | 二选一。设备支持 yuyv 或 mjpeg，文件经 OpenCV FFmpeg 解码 |
+| source | type 与 path 指定输入；设备支持 yuyv 或 mjpeg |
 | width、height、fps | 默认 640、480、30。相机按声明采集，视频推流按声明尺寸缩放 |
 | backend、model | onnx、tensorrt 或 rknn，文件路径相对运行目录 |
 | score_threshold、iou_threshold | 最低检测分数及同类别 NMS 的 IoU 阈值，范围 [0,1]，缺省 0.25 和 0.45 |

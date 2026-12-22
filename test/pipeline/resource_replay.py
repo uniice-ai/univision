@@ -22,12 +22,12 @@ def sample_rss(pid):
 
 def run(args, work):
     # 1. 复用同一压缩帧，防止重新编码改变检测结果。
-    image = Path("build/bus.jpg").read_bytes()
+    image = Path("dataset/images/bus.jpg").read_bytes()
     with (work / "sequence.mjpeg").open("wb") as stream:
         for _ in range(args.frames):
             stream.write(image)
     config = Path("config/replay.yaml").read_text()
-    config = config.replace("build/bus.jpg", str(work / "sequence.mjpeg"))
+    config = config.replace("dataset/images/bus.jpg", str(work / "sequence.mjpeg"))
     config = config.replace("build/annotated.jpg", str(work / "output.jpg"))
     if args.backend == "tensorrt":
         config = config.replace("backend: onnx", "backend: tensorrt")

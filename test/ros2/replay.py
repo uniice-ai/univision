@@ -77,7 +77,7 @@ class ReplayTest(unittest.TestCase):
 
     def test_bus(self):
         # 1. 用真实 JPEG 构造唯一采集键，替代相机节点，不接触设备。
-        bgr = _read_bgr('build/bus.jpg')
+        bgr = _read_bgr('dataset/images/bus.jpg')
         frame = Frame()
         frame.key.session_id = 1
         frame.key.sequence = 1

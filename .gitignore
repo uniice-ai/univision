@@ -9,6 +9,8 @@
 /model/*.onnx
 /model/*.engine
 /model/*.pt
+/dataset/*
+!/dataset/README.md
 
 # 上游归档、预编译组件与模型由清单恢复。源码直接纳入主仓。
 /third_libs/archives/

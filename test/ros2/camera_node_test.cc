@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -26,6 +27,10 @@ namespace uniice::vision::ros {
 
 // DDS 图发现不一定提供历史深度，直接核对三个真实发布者协商后的 QoS。
 struct CameraNodeProbe {
+  static bool ReplayFinished(const CameraNode& node) {
+    return node.replay_timer_ && node.replay_timer_->is_canceled();
+  }
+
   static std::array<rclcpp::QoS, 3> PublisherQos(const CameraNode& node) {
     return {node.raw_->get_actual_qos(), node.info_->get_actual_qos(),
             node.frames_->get_actual_qos()};
@@ -105,7 +110,8 @@ TEST_F(CameraInputTest, InvalidParametersNeverOpenTheDevice) {
   for (const auto& parameter :
        {rclcpp::Parameter("camera_id", -1), rclcpp::Parameter("width", 7),
         rclcpp::Parameter("height", -1), rclcpp::Parameter("fps", 0),
-        rclcpp::Parameter("format", "opaque")}) {
+        rclcpp::Parameter("format", "opaque"),
+        rclcpp::Parameter("source_type", "unknown")}) {
     Source source;
     rclcpp::NodeOptions options;
     options.parameter_overrides({parameter});
@@ -113,6 +119,73 @@ TEST_F(CameraInputTest, InvalidParametersNeverOpenTheDevice) {
                  std::invalid_argument);
     EXPECT_EQ(source.opens, 0);
   }
+}
+
+TEST_F(CameraInputTest, DirectoryPublishesTopLevelImagesOnceAfterDiscovery) {
+  // 1. 构建独立测试目录，写入顺序与文件名顺序相反，子目录图片不得参与。
+  char path[] = "/tmp/univision-images-XXXXXX";
+  ASSERT_NE(mkdtemp(path), nullptr);
+  struct TempDirectory {
+    std::filesystem::path root;
+    ~TempDirectory() {
+      std::error_code ignored;
+      std::filesystem::remove_all(root, ignored);
+    }
+  } directory{path};
+  ASSERT_TRUE(std::filesystem::create_directory(directory.root / "nested"));
+  auto write = [&](const char* name, int value) {
+    const cv::Mat image(4, 7, CV_8UC3, cv::Scalar(value, 20, 30));
+    return cv::imwrite((directory.root / name).string(), image);
+  };
+  ASSERT_TRUE(write("02.png", 22));
+  ASSERT_TRUE(write("01.png", 11));
+  ASSERT_TRUE(write("nested/03.png", 33));
+
+  // 2. 在建立订阅前先运行多个定时周期，确保短目录不会被提前消耗。
+  Source source;
+  rclcpp::NodeOptions options;
+  options.use_intra_process_comms(true);
+  options.parameter_overrides({
+      rclcpp::Parameter("source_type", "directory"),
+      rclcpp::Parameter("source_path", directory.root.string()),
+      rclcpp::Parameter("camera_id", 9), rclcpp::Parameter("fps", 20)});
+  auto publisher = std::make_shared<CameraNode>(
+      options, std::make_unique<FakeCamera>(source));
+  EXPECT_EQ(source.opens, 0);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(publisher);
+  auto deadline = std::chrono::steady_clock::now() + 250ms;
+  while (std::chrono::steady_clock::now() < deadline) executor.spin_once(10ms);
+  ASSERT_FALSE(CameraNodeProbe::ReplayFinished(*publisher));
+
+  // 3. 通过真实 ROS 订阅核对文件顺序、像素、原始尺寸和独立采集键。
+  using Frame = univision_msgs::msg::Frame;
+  std::vector<Frame::ConstSharedPtr> received;
+  auto listener = std::make_shared<rclcpp::Node>("replay_listener", options);
+  auto subscription = listener->create_subscription<Frame>(
+      "internal/frames", rclcpp::QoS(2).best_effort(),
+      [&](Frame::ConstSharedPtr msg) { received.push_back(msg); });
+  executor.add_node(listener);
+  deadline = std::chrono::steady_clock::now() + 3s;
+  while (!CameraNodeProbe::ReplayFinished(*publisher) &&
+         std::chrono::steady_clock::now() < deadline) {
+    executor.spin_once(20ms);
+  }
+  ASSERT_TRUE(CameraNodeProbe::ReplayFinished(*publisher));
+  executor.spin_some();
+  ASSERT_TRUE(rclcpp::ok());
+  ASSERT_EQ(received.size(), 2u);
+  for (size_t i = 0; i < received.size(); ++i) {
+    const auto& frame = *received[i];
+    EXPECT_EQ(frame.key.camera_id, 9u);
+    EXPECT_EQ(frame.image.width, 7u);
+    EXPECT_EQ(frame.image.height, 4u);
+    ASSERT_EQ(frame.image.data.size(), 7u * 4 * 3);
+    EXPECT_EQ(frame.image.data[0], (i + 1) * 11);
+  }
+  EXPECT_EQ(received[1]->key.sequence, received[0]->key.sequence + 1);
+  EXPECT_EQ(received[1]->key.timestamp_ns - received[0]->key.timestamp_ns,
+            50000000u);
 }
 
 TEST_F(CameraInputTest, ConvertsMjpegToBgr) {

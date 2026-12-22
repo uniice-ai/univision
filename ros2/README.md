@@ -86,7 +86,7 @@ docker run --rm --name univision_test_ros2_amd64 --network none \
 
 | 文件 | 实测 SHA-256 |
 | --- | --- |
-| build/bus.jpg | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
+| dataset/images/bus.jpg | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
 | model/yolov8n.onnx | `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` |
 
 ```bash
@@ -140,3 +140,17 @@ test/ros2/stream.sh component
 Launch 的 `url` 非空才会启动推流节点。用 `stream_source:=raw` 订阅 image_raw，默认 annotated 订阅 image_annotated。通过 `stream_width` 和 `stream_height` 独立指定编码尺寸，均为 0 时跟随输入。其余参数为 stream_fps、stream_encoder、stream_bitrate_kbps、stream_gop、stream_capacity、stream_transport、stream_reconnect、stream_reconnect_interval_ms。直启 stream_node 时去掉 stream_ 前缀。需要同时发布两种来源时，以不同节点名和发布地址另启第二个 stream_node。
 
 例如在已配置的 Launch 命令上追加 `url:=rtsp://media:8554/front/annotated stream_width:=1280 stream_height:=720 stream_fps:=15 stream_gop:=10 stream_capacity:=2 stream_reconnect_interval_ms:=500`。队列和编码选项见[推流说明](../docs/wiki/pipeline.md)。
+
+## 回放文件
+
+通过 `source_type:=directory source_path:=/workspace/dataset/images fps:=10` 或 `source_type:=video source_path:=/workspace/dataset/vtest.avi fps:=10` 启动回放。单图可指定 image。默认 source_type 为 device。source_path 为空时沿用 device 参数。ROS 定时器采用设置的帧率，默认 30。首帧等待图像订阅者，最多 5 秒。播放结束后仅停止回放定时器。
+
+在 ROS 参数文件中可直接使用以下配置，保存后通过 `ros2 run univision_ros camera_node --ros-args --params-file /workspace/camera-input.yaml` 加载。
+
+```yaml
+camera_node:
+  ros__parameters:
+    source_type: directory
+    source_path: /workspace/dataset/images
+    fps: 10
+```

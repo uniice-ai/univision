@@ -108,3 +108,9 @@ H.264 NVENC 的 720p 断连期间出现一次 GLib-GIO 套接字及输出流断�
 | --- | --- |
 | univision:prod-cpu-amd64 | sha256:dd673a85fa9c0f68fdc579f4fafc108b9e0d190d714fcf5ba1ecfaf65c1b55e5 |
 | univision:prod-rtx-amd64 | sha256:9b782b389e2dfb3675f4d71baedcc3ccad69a330a14fc9b8ce7b5f4dc9558fd2 |
+
+## UV-064 · 可配置输入源
+
+在 amd64 容器内用同一份 OpenCV vtest.avi 运行[视频配置](../config/video.yaml)，CPU ONNX Runtime 与 RTX TensorRT 均顺序处理 795 帧，应用丢帧为 0。每个后端另外读入仅含 bus.jpg 的示例目录，均处理 1 帧。测试使用本地文件，不映射实时设备。
+
+CPU 13/13 和 RTX 14/14 项 CTest 通过。目录测试同时放入不同尺寸、无扩展名、损坏、非图片和子目录文件，验证文件名顺序及不递归读取。视频测试覆盖 12.5 FPS 的 AVI、显式帧率覆盖与三帧 MJPEG。Humble 2/2 项 CTest 通过，包括目录回放的实际订阅和停止定时器后节点仍存活，另通过同步、烟测和模型回放。开发分支还验证了独立图像库、NV12 与 NV21 两平面的颜色、跨度和边界。
