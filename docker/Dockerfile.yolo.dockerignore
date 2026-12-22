@@ -1,0 +1,4 @@
+**
+!univision_yolo/requirements.txt
+!third_libs/ultralytics/
+!third_libs/ultralytics/**

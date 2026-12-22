@@ -18,3 +18,5 @@ sh model/download.sh
 | 输出 | `output0`，float32，固定形状 `[1,84,8400]`，前四个通道为框中心及宽高，其余为类别分数，需要后处理 |
 
 文件内嵌许可为 [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html)，参见 [Ultralytics 许可说明](https://ultralytics.com/license) 和 [对应版本源代码](https://github.com/ultralytics/ultralytics/tree/v8.2.66)。模型单独获取，使用和分发前请核对适用的许可条款。摘要来自该镜像的 Git LFS 记录，校验范围仅为与固定版本的字节一致性。
+
+[YOLO 工具](../univision_yolo/README.md)默认从 yolov8n.pt 微调。my_train/ 下按实验名保存自训权重、指标、预测和导出结果。上述文件均留在本地。
