@@ -132,6 +132,22 @@ def verify(binary, root, backend, cuda="OFF"):
         raise RuntimeError('expected newline-terminated JSONL')
     check_events(original.splitlines(), (7, 8), 0, 0)
 
+    # 同一画面内左区有两名高分行人，右区只有一名。若误用全图计数会多报。
+    profile = (Path(root) / 'config/region-count.yaml').read_text(encoding='utf-8')
+    profile = profile.replace('dataset/images/', f'{root}/dataset/images/')
+    profile = profile.replace('backend: onnx', f'backend: {backend}')
+    profile = profile.replace('model/yolov8n.onnx', f'{root}/model/{model}')
+    Path('build').mkdir(exist_ok=True)
+    run(binary, profile, True)
+    events = Path('build/region-count.jsonl').read_text(encoding='utf-8').splitlines()
+    if len(events) != 1:
+        raise RuntimeError(f'unexpected regional events: {events}')
+    event = json.loads(events[0])
+    expected = {'rule_id': 101, 'name': 'left_crowd', 'track_id': 0,
+                'class_id': -1, 'camera_id': 0, 'sequence': 0}
+    if any(event.get(key) != value for key, value in expected.items()):
+        raise RuntimeError(f'incorrect regional count event: {event}')
+
     # 3. 仅消费目录当前层，两张有效图片连续编号。子目录不参与。
     sample = Path(root) / 'dataset/images/bus.jpg'
     images = Path('images')

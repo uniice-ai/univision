@@ -126,7 +126,8 @@ channels:
 | 条件类型 | 除 type 外可用字段 |
 | --- | --- |
 | class_filter | classes |
-| confidence、object_count | minimum |
+| confidence | minimum |
+| object_count | minimum，另可选 region，省略时统计全图 |
 | region_enter、region_exit | region |
 | region_stay | region、duration_ms |
 | line_crossing | line、direction |
