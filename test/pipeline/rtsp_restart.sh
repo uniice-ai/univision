@@ -67,6 +67,7 @@ client=$(docker run -d --network "$network" --name univision_test_nvenc_amd64 \
     -u "$(id -u):$(id -g)" -v "$PWD:/workspace:ro" -w /workspace \
     -e UNIVISION_TEST_DUAL="${UNIVISION_TEST_DUAL:-0}" \
     -e UNIVISION_TEST_DEPLOY="${UNIVISION_TEST_DEPLOY:-deploy/univision}" \
+    --ulimit core=0 -e G_DEBUG=fatal-criticals \
     -e HOME=/tmp -e UNIVISION_TEST_MEDIAMTX_HOST=media \
     -e UNIVISION_TEST_TRANSPORT="$transport" \
     -e "OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;$transport" \

@@ -311,3 +311,11 @@ Linux amd64 Docker 使用 univision:dev-cpu-amd64，CPU 22/22、RTX 25/25。RTX 
 另以 x264enc 在无 GPU 映射的客户端验证 UDP 双路发布。首次使用自动预处理时，带 CUDA 的构建在首帧失败。测试显式使用 CPU 后，原图和带框订阅均在服务恢复后重新解码，停服 3 秒间处理序号从 175 增至 257，退出时处理 443 帧、应用丢弃 0 帧。未测网络损伤、实际码率或板端编码。
 
 TCP 默认路径在 x264enc 上通过两组重连验证，720p 为 14.9688 / 14.9688 FPS，1080p 为 14.9732 / 14.9759 FPS。1080p 停服时记录到 GLib-GIO-CRITICAL，涉及 g_socket_get_timeout、g_socket_set_timeout 和 g_output_stream_writev。与先前 H.264 NVENC 的断线现象相似，本次也出现在软件编码路径。进程未退出且重连后序号和时间戳通过。尚未定位根因，不能认定该异常已修复。
+
+## RTSP 会话生命周期修复复验
+
+[原因与复现方法](design/DES-0026.md)。Linux amd64，univision:dev-cpu-amd64，MediaMTX 1.21.3，RTX 5060 Laptop GPU，内部网络。修复前六组 TCP 测试的重连断言都通过，但采集到 16 条 GLib-GIO-CRITICAL，调用栈包含 RTP 发送和 gst_rtsp_connection_send_messages_usec。
+
+修复后开启 G_DEBUG=fatal-criticals，TCP 的 x264enc、h264_nvenc、hevc_nvenc 分别以 720p 和 1080p 重启，六组通过。UDP 的 x264enc 两种尺寸也通过。八组均未再出现 GLib 严重错误，重启前后测得 14.9271 至 14.9832 FPS。HEVC 接收端接入时仍有缺少参考帧的提示，修复前也存在，随后能解码出递增帧序号。此轮未测试丢包网络或长期重连。
+
+CPU CTest 23 项通过，RTX 27 项通过，均含新增的消息分类单测。两者各跳过一项依赖外部服务的测试，上述八组由独立编排脚本执行。
