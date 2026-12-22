@@ -29,3 +29,7 @@
 ## 模型部署
 
 - [检测模型部署接口](../../docs/notes/media/yolo-export.md)适用 Ultralytics 8.3.228，2026-12-22 核对。
+
+## 本地文件交付
+
+- [追加文件的重试边界](../../docs/notes/linux/event-delivery.md)适用 Linux 普通文件，2026-12-22 核对。

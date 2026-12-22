@@ -56,11 +56,18 @@ else
   sha256sum model/yolov8n.onnx
 fi
 
+# 强制使用容量为一的事件出口，验证满载等待与关机排空。
+cp "$config" build/events.yaml
+printf "\nevent_output: {path: build/events.jsonl, capacity: 1}\n" >>build/events.yaml
+config=build/events.yaml
+
 # 3. 检测、跟踪、事件和快照分别验收，防止可选输出失败但进程正常退出。
 timeout 60 ./bin/univision "$config" 2>&1 | tee build/replay.log
 grep -Fq 'detections=5 tracks=4' build/replay.log
 grep -Fq 'processed=1 dropped=0' build/replay.log
 [[ $(grep -c 'rule=1 track=' build/replay.log) == 3 ]]
 test -s build/annotated.jpg
+[[ $(wc -l <build/events.jsonl) == 3 ]]
+[[ $(grep -c '"rule_id":1,' build/events.jsonl) == 3 ]]
 echo "PASS $1 $2"
 CHECK

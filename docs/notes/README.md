@@ -9,3 +9,5 @@
 [可靠事件的确认时序](ros2/reliable-ack.md) · 分开测量收包、DDS 确认与业务处理。
 
 [检测模型部署接口](media/yolo-export.md) · 核对数据分组、输出张量和类别映射。
+
+[追加文件的重试边界](linux/event-delivery.md) · 区分可重试失败与结果不明。

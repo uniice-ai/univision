@@ -1,5 +1,5 @@
 univision_test(univision_pipeline_test pipeline
-  camera_options_test.cc render_test.cc timing_test.cc)
+  camera_options_test.cc render_test.cc timing_test.cc event_output_test.cc)
 univision_test(univision_stream_options_test stream stream_options_test.cc)
 target_link_libraries(univision_pipeline_test PRIVATE yaml-cpp)
 

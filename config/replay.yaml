@@ -3,6 +3,8 @@ logging:
   level: debug
   console:
     enabled: true
+# 可选事件文件，父目录需可写。生产部署请挂载持久化目录。
+# event_output: {path: events.jsonl, capacity: 128}
 channels:
   - id: 0
     file: dataset/images/bus.jpg
