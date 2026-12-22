@@ -169,3 +169,9 @@ CPU 与 RTX 使用独立的 build/check-cpu.log 和 build/check-rtx.log 保存�
 ### 2026-12-22 · UV-006、UV-009 曝光与增益
 
 amd64 Docker 开发环境中 CPU 13/13、RTX 14/14 项 CTest 通过。模拟设备断流后第二次配置仍收到曝光 50 和增益 0。配置测试覆盖未指定、零增益、无效曝光、整数溢出和文件输入误用。Humble 容器通过 2/2 项 CTest、启动参数列表检查与独立进程模型回放。模拟相机核对正、负及零增益的参数传递。本次未映射真实设备，具体驱动支持范围与实际曝光效果待实机核验。
+
+### 2026-12-22 · UV-041、UV-045 事件配置与连续帧确认
+
+旧版在 trigger 中误写 `consecutive_frame: 3` 时，单张 bus.jpg 首帧触发 3 个事件。修复后，同样的拼写错误导致初始化失败，其他通道未提前输出快照。正确使用 `consecutive_frames: 3` 时，四帧 MJPEG 回放只在序号 2 触发 3 个事件，应用丢帧为零。
+
+amd64 Docker 开发容器 CPU 13/13、RTX 14/14 项 CTest 通过，包含 ONNX Runtime 和 TensorRT 回放。ROS 2 Humble 容器通过 2/2 项 CTest 及独立进程模型回放，正常单图规则仍输出 3 个行人事件。

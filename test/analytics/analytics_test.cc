@@ -193,6 +193,32 @@ events:
   EXPECT_TRUE(engine.Update(Key(4), {Box(11)}).events.empty());
 }
 
+TEST(Events, RejectAmbiguousRulesBeforeFirstFrame) {
+  const std::string rule =
+      "events: [{id: 1, name: seen, conditions: {operator: AND, "
+      "rules: [{type: object_appear}]}, ";
+  for (const std::string field : {
+           "triger: {consecutive_frames: 3}", "enabled: true, enabled: false",
+           "trigger: {consecutive_frame: 3}", "trigger: {cooldown: 500}",
+           "trigger: {cooldown_ms: 100, cooldown_ms: 200}"}) {
+    EXPECT_THROW((void)Engine(rule + field + "}]"), std::invalid_argument) << field;
+  }
+  for (const std::string config : {
+           "events: []\nevents: []", "events: []\nsoures: {front: 1}",
+           "events: []\nclasses: {person: 1, person: 2}",
+           "events: []\nsources: {front: 0, front: 1}",
+           "events: []\nregions: {a: [[0,0],[1,0],[0,1]], a: [[0,0],[2,0],[0,2]]}"}) {
+    EXPECT_THROW((void)Engine(config), std::invalid_argument) << config;
+  }
+  for (const std::string item : {
+           "type: object_appear, minimum: 2", "type: object_appear, type: object_lost",
+           "type: line_crossing, line: [[0,0],[1,1]], directon: negative"}) {
+    const auto yaml = "events: [{id: 1, name: test, conditions: {operator: AND, rules: [{" +
+                      item + "}]}}]";
+    EXPECT_THROW((void)Engine(yaml), std::invalid_argument) << item;
+  }
+}
+
 TEST(Events, InvalidConfig) {
   EXPECT_THROW(Engine("events: wrong"), std::invalid_argument);
   EXPECT_THROW(Engine(R"(
