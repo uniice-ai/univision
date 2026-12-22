@@ -24,6 +24,8 @@ TEST(Render, PaddedRowsAndImmutableInput) {
   track.state = analytics::State::kLost;
   EXPECT_EQ(Render(frame, {track}).at<cv::Vec3b>(4, 4)[1], 0);
   EXPECT_EQ(storage->data()[1 + 4 * 100 + 4 * 3 + 1], 0);
+  analytics::Engine engine("regions: {gate: [[4,4],[20,4],[20,20]]}\nevents: []");
+  EXPECT_GT(Render(frame, {}, engine.regions()).at<cv::Vec3b>(4, 4)[0], 0);
   frame.planes[0].size = 3195;
   EXPECT_THROW(Render(frame, {}), std::invalid_argument);
 }

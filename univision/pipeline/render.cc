@@ -7,9 +7,17 @@
 namespace uniice::vision::pipeline {
 
 cv::Mat Render(const core::ImageFrame& frame,
-               const std::vector<analytics::Track>& tracks) {
+               const std::vector<analytics::Track>& tracks,
+               const analytics::Regions& regions) {
   // 只在独立画布绘制，原帧可与其他读者共享。
   cv::Mat output = inference::CopyBgr(frame);
+  for (const auto& region : regions) {
+    std::vector<cv::Point> vertices;
+    for (auto p : region) vertices.emplace_back(cvRound(p.x), cvRound(p.y));
+    if (vertices.size() >= 3) {
+      cv::polylines(output, vertices, true, cv::Scalar(250, 180, 80), 2);
+    }
+  }
   const cv::Scalar green(72, 220, 96);
   for (const auto& track : tracks) {
     if (track.state != analytics::State::kActive) continue;

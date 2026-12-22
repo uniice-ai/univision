@@ -1,0 +1,13 @@
+logging:
+  name: camera
+  level: info
+  file: {enabled: false}
+channels:
+  - id: 0
+    device: /dev/video0
+    width: 640
+    height: 480
+    fps: 30
+    format: yuyv
+    backend: onnx
+    model: model/yolov8n.onnx

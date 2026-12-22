@@ -75,9 +75,12 @@ class Channel {
   void Process(const core::ImageFrame& frame) {
     // 1. 同步持有这一帧直到分析结束，避免按最近时间误配其他帧。
     std::vector<core::Detection> boxes;
+    const auto begin = std::chrono::steady_clock::now();
     if (!detector_.Detect(frame, &boxes).ok()) {
       throw std::runtime_error("inference failed");
     }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - begin);
     const auto& key = frame.key;
     const auto result = engine_.Update(key, boxes);
     if (!result.accepted) {
@@ -85,9 +88,9 @@ class Channel {
       return;
     }
     ++processed_;
-    LOG_DEBUG("camera={} session={} seq={} detections={} tracks={}",
+    LOG_DEBUG("camera={} session={} seq={} detections={} tracks={} detect_us={}",
               key.camera_id, key.session_id, key.sequence, boxes.size(),
-              result.tracks.size());
+              result.tracks.size(), elapsed.count());
     // 2. 事件带完整来源，显示与推流共享同一幅带框图。
     for (const auto& event : result.events) {
       LOG_INFO("camera={} session={} seq={} time_ns={} domain={} rule={} track={}",
@@ -95,7 +98,7 @@ class Channel {
                static_cast<int>(key.clock_domain), event.rule_id, event.track_id);
     }
     if (!stream_ && snapshot_.empty()) return;
-    auto output = Render(frame, result.tracks);
+    auto output = Render(frame, result.tracks, engine_.regions());
     if (!snapshot_.empty()) {
       if (!cv::imwrite(snapshot_, output)) throw std::runtime_error("snapshot failed");
       snapshot_.clear();

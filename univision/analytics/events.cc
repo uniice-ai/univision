@@ -255,6 +255,7 @@ std::vector<Rule> Parse(const YAML::Node& root) {
 
 struct Engine::Impl {
   std::unique_ptr<ITracker> tracker;
+  Regions regions;
   std::vector<Rule> rules;
   std::optional<core::FrameKey> previous;
 };
@@ -263,13 +264,23 @@ Engine::Engine(const std::string& yaml, uint32_t max_missing)
     : impl_(std::make_unique<Impl>()) {
   impl_->tracker = MakeByteTracker(max_missing);
   try {
-    impl_->rules = Parse(YAML::Load(yaml));
+    const auto root = YAML::Load(yaml);
+    impl_->rules = Parse(root);
+    const auto regions = root["regions"];
+    if (regions) {
+      Require(regions.IsMap(), "expected named regions");
+      for (const auto& region : regions) {
+        impl_->regions.push_back(Points(region.second, false));
+      }
+    }
   } catch (const YAML::Exception&) {
     throw std::invalid_argument("invalid event configuration");
   }
 }
 
 Engine::~Engine() = default;
+
+const Regions& Engine::regions() const { return impl_->regions; }
 
 void Engine::Reset() {
   impl_->tracker->Reset();

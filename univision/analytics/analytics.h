@@ -14,6 +14,8 @@ struct Point {
   float x, y;
 };
 
+using Regions = std::vector<std::vector<Point>>;
+
 enum class State { kActive, kLost, kRemoved };
 
 struct Track {
@@ -52,6 +54,7 @@ class Engine {
   explicit Engine(const std::string& yaml = "events: []",
                   uint32_t max_missing = 30);
   ~Engine();
+  const Regions& regions() const;
   Result Update(const core::FrameKey& key,
                 const std::vector<core::Detection>& boxes);
   void Reset();
