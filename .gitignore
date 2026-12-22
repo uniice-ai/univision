@@ -30,4 +30,7 @@
 /third_libs/**/*.caffemodel
 /third_libs/**/*.pdf
 /third_libs/**/*.pem
-/third_libs/**/rknn_server
+/third_libs/**/bin/rknn_server
+/third_libs/**/*.pfx
+/third_libs/**/*.p12
+/third_libs/**/*.key
