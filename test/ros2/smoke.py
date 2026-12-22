@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import time
 import unittest
 
@@ -52,6 +53,56 @@ def _stop(process):
 
 
 class PipelineTest(unittest.TestCase):
+
+    def test_event_subscriber_joins_late(self):
+        # 1. 先建立可靠上游，暂不订阅事件输出。
+        os.environ['ROS_LOCALHOST_ONLY'] = '1'
+        rclpy.init()
+        self.addCleanup(rclpy.shutdown)
+        node = rclpy.create_node('late_event_listener')
+        self.addCleanup(node.destroy_node)
+        publisher = node.create_publisher(EventTrigger, 'internal/events', 50)
+        directory = Path(get_package_prefix('univision_ros')) / 'lib/univision_ros'
+        log = tempfile.TemporaryFile()
+        self.addCleanup(log.close)
+        self.addCleanup(_stop, subprocess.Popen([directory / "event_node"], stderr=log))
+        topic = '/univision/event/trigger'
+        deadline = time.monotonic() + 10
+        while not (publisher.get_subscription_count() and node.count_publishers(topic)):
+            self.assertLess(time.monotonic(), deadline, '事件节点发现超时')
+            rclpy.spin_once(node, timeout_sec=0.05)
+
+        # 2. 先验证事件节点已收到消息且正在等待下游，再开始延迟订阅。
+        event = EventTrigger(camera_id='7', rule_id='6', track_ids=['9'])
+        event.key.camera_id = 7
+        event.key.session_id = 3
+        event.key.sequence = 41
+        event.key.timestamp_ns = event.trigger_timestamp_ns = 4100000000
+        deadline = time.monotonic() + 5
+        publisher.publish(event)
+        while b"Event delivery pending" not in os.pread(log.fileno(), 65536, 0):
+            self.assertLess(time.monotonic(), deadline, "事件未进入重试队列")
+            rclpy.spin_once(node, timeout_sec=0.05)
+        ready = time.monotonic() + 0.35
+        while time.monotonic() < ready:
+            rclpy.spin_once(node, timeout_sec=0.05)
+
+        # 3. 在缓存期限内加入，随后发送新事件，核对补发顺序与主键。
+        received = []
+        self.assertLess(time.monotonic(), deadline)
+        node.create_subscription(EventTrigger, topic, received.append, 50)
+        event.key.sequence = 42
+        event.key.timestamp_ns = event.trigger_timestamp_ns = 4200000000
+        publisher.publish(event)
+        while len(received) < 2 and time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=0.05)
+        # 继续观察多个刷新周期，重复发布也会使断言失败。
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end:
+            rclpy.spin_once(node, timeout_sec=0.05)
+        self.assertEqual([msg.event_id for msg in received], [
+            '7/3/41/4100000000/6/9', '7/3/42/4200000000/6/9'])
+        self.assertEqual([msg.key.sequence for msg in received], [41, 42])
 
     def test_repeated_input(self):
         # 1. 仅在本容器回环接口发现节点，保证失败路径也回收全部进程。
