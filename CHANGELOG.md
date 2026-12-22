@@ -10,6 +10,7 @@ Add:
 3. 新增 [camera_soak 和 Docker 启动脚本](test/camera/soak.sh)，按会话统计帧率、有效载荷、缺帧、重连和进程常驻内存。
 4. 支持按通道单独配置原图和带框 RTSP 输出、编码尺寸、码率、GOP、队列容量与重连策略。
 5. 支持按事件配置 event_type 与 severity，保留事件触发时的类别名、编号和置信度。
+6. 拆分图像、推理与检测库，增加裁剪、缩放、颜色转换和 NV12、NV21 双平面处理。
 
 Fix:
 1. 打开相机前检查参数，丢弃截短图像并继续处理后续有效帧。
@@ -18,6 +19,7 @@ Docs:
 1. 补充[相机发布与标定说明](ros2/README.md)及[验证范围](docs/validation.md)。
 2. 补充 [V4L2 采集稳定性验证方法](docs/wiki/camera-soak.md)。
 3. 补充[双路推流配置](docs/wiki/pipeline.md)和 [ROS 2 启动参数](ros2/README.md)。
+4. 说明[图像处理接口与链接迁移](docs/wiki/image.md)。
 
 ---
 

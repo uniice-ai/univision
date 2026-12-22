@@ -11,6 +11,7 @@
 | 核对最初建议与示例 | [用户提供的实施计划原文](req/sources/original-plan.md)，2026-12-22 收到，未标版本 |
 | 查目标、边界和验收证据 | [REQ-0001 总体需求](req/REQ-0001.md) |
 | 复现相机稳定性验证 | [无设备检查与实机长测](wiki/camera-soak.md) |
+| 使用图像、推理和检测库 | [模块接口和迁移](wiki/image.md) |
 | 查模块接口和设计取舍 | [DES-0001 总体设计提案](design/DES-0001.md) |
 | 独立日志 | [REQ-0002](req/REQ-0002.md) · [DES-0002](design/DES-0002.md) |
 | 故障记录 | [REQ-0003](req/REQ-0003.md) · [DES-0003](design/DES-0003.md) · [故障码速查](wiki/fault_codes.md) |

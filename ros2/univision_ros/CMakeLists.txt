@@ -17,7 +17,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 ament_target_dependencies(nodes ${deps})
 target_link_libraries(nodes univision::pipeline univision::camera
-  univision::analytics univision::inference ${OpenCV_LIBS})
+  univision::analytics univision::detection ${OpenCV_LIBS})
 foreach(node IN ITEMS Camera Detection Tracking Event Visualization Stream Diagnostics)
   string(TOLOWER "${node}" name)
   rclcpp_components_register_node(nodes
@@ -25,7 +25,7 @@ foreach(node IN ITEMS Camera Detection Tracking Event Visualization Stream Diagn
     EXECUTABLE "${name}_node")
 endforeach()
 install(TARGETS nodes univision_pipeline univision_camera univision_analytics
-  univision_inference univision_core univision_fault univision_config univision_log
+  univision_image univision_detection univision_inference univision_core univision_fault univision_config univision_log
   LIBRARY DESTINATION lib)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 option(BUILD_TESTING "Build ROS 2 frame synchronization tests" ON)

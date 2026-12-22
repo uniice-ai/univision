@@ -1,4 +1,4 @@
-#include "univision/inference/detector.h"
+#include "univision/detection/detector.h"
 
 #include <sys/resource.h>
 
@@ -22,7 +22,7 @@ using uniice::vision::core::Buffer;
 using uniice::vision::core::Detection;
 using uniice::vision::core::ImageFrame;
 using uniice::vision::core::PixelFormat;
-using uniice::vision::inference::Detector;
+using uniice::vision::detection::Detector;
 using Clock = std::chrono::steady_clock;
 
 int ParseCount(std::string_view text, int minimum) {

@@ -17,7 +17,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
 
-#include "univision/inference/detector.h"
+#include "univision/detection/detector.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
 
@@ -65,7 +65,7 @@ class DetectionNode final : public rclcpp::Node {
         });
   }
  private:
-  inference::Detector detector_;
+  detection::Detector detector_;
   Publisher<Array> detections_;
   Publisher<Boxes> keyed_;
   Subscription<Frame> input_;

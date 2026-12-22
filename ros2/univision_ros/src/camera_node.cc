@@ -6,7 +6,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "conversions.h"
-#include "univision/inference/opencv.h"
+#include "univision/image/opencv.h"
 
 namespace uniice::vision::ros {
 
@@ -90,7 +90,7 @@ void CameraNode::Publish(const Capture& capture) {
   std_msgs::msg::Header header;
   header.stamp = capture.received;
   header.frame_id = frame_id_;
-  out.image = ToImage(inference::CopyBgr(frame), header);
+  out.image = ToImage(image::CopyBgr(frame), header);
 
   // 2. 不同分辨率的标定不可直接复用。K[0] 为零表示无有效内参。
   auto info = calibration_->getCameraInfo();

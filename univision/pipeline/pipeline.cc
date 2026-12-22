@@ -17,8 +17,8 @@
 #include "univision/camera/camera.h"
 #include "univision/common/concurrency/bounded_queue.h"
 #include "univision/common/log/log.h"
-#include "univision/inference/detector.h"
-#include "univision/inference/opencv.h"
+#include "univision/detection/detector.h"
+#include "univision/image/opencv.h"
 #include "univision/pipeline/diagnostics/window.h"
 #include "univision/pipeline/render.h"
 #include "univision/pipeline/stream.h"
@@ -154,7 +154,7 @@ class Channel {
     // 2. 各路单独缩放，交给异步队列后不得再修改图像。
     for (const auto& output : outputs_) {
       cv::Mat image = output.source == StreamSource::kRaw
-                          ? inference::CopyBgr(frame) : draw();
+                          ? image::CopyBgr(frame) : draw();
       if (image.size() != output.size) cv::resize(image, image, output.size);
       output.stream->Push(std::move(image));
     }
@@ -216,7 +216,7 @@ class Channel {
   TimingWindow timing_;
   Clock::time_point last_report_{};
   analytics::Engine engine_;
-  inference::Detector detector_;
+  detection::Detector detector_;
   struct Output {
     StreamSource source;
     cv::Size size;
