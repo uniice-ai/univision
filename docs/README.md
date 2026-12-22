@@ -22,6 +22,7 @@
 | 核对 PT、ONNX 与 TensorRT 检测框 | [需求](req/REQ-0027.md) · [逐框验证](design/DES-0027.md) |
 | 验证自训 YOLO 在 CPU 与 RTX 的部署结果 | [需求](req/REQ-0028.md) · [训练与 C++ 回放](design/DES-0028.md) |
 | 按区域统计目标和告警 | [需求](req/REQ-0029.md) · [示例](wiki/events.md) · [设计](design/DES-0029.md) |
+| RTSP 重启前后视频码率 | [需求](req/REQ-0030.md) · [设计与复验](design/DES-0030.md) |
 | 核对最初建议与示例 | [用户提供的实施计划原文](req/sources/original-plan.md)，2026-12-22 收到，未标版本 |
 | 查目标、边界和验收证据 | [REQ-0001 总体需求](req/REQ-0001.md) |
 | 复现相机稳定性验证 | [无设备检查与实机长测](wiki/camera-soak.md) |
