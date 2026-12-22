@@ -16,7 +16,7 @@
 | [需求接收与归档](requirement.md) | 收到开发、修复、优化或正式设计需求 |
 | [持续文档维护](documentation.md) | 需求、架构、依赖、故障或公开行为变化 |
 | [版本准备与发布说明](release.md) | 用户明确要求版本变更或发版 |
-| [SSH 与远程容器测试](remote_testing.md) | 指定设备或远端 Docker 验证 |
+| [SSH 与远程容器测试](remote_testing.md) | 在远端主机或指定设备的 Docker 容器内验证 |
 | [日志设计与排障能力审查](logging.md) | 关键路径新增、状态不可见或日志开销异常 |
 | [Git 操作](git_management.md) | 用户明确指定 Git 动作，默认关闭 |
 | [技术研究与笔记归档](note_taking.md) | 用户明确要求记录且指定主题，默认关闭 |
