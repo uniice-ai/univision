@@ -2,7 +2,7 @@
 
 本文档按版本记录 `UniVision` 的重要变更。各阶段的验收结果和已知限制见[版本档案](docs/releases/README.md)。
 
-[Unreleased]
+[v1.0.0-beta] - 2026-12-22
 
 Add:
 1. ROS 2 相机节点支持通过 Launch 设置分辨率、帧率和 YUYV、MJPEG 格式，采用两帧队列独立发布。
@@ -22,6 +22,7 @@ Docs:
 3. 补充[双路推流配置](docs/wiki/pipeline.md)和 [ROS 2 启动参数](ros2/README.md)。
 4. 说明[图像处理接口与链接迁移](docs/wiki/image.md)。
 5. 增加[输入源配置示例](docs/wiki/pipeline.md)及[回放需求与验收](docs/req/REQ-0007.md)。
+6. 汇总 [Beta 验证结果和已知限制](docs/releases/v1.0.0-beta.md)。
 
 ---
 
