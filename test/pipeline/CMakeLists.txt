@@ -18,7 +18,6 @@ if(UNIVISION_TEST_STREAM)
 endif()
 
 # 模型和 SDK 独立下载，普通单元测试无需访问网络或 GPU。
-option(UNIVISION_TEST_REPLAY "Run model-backed two-channel replay" OFF)
 option(UNIVISION_TEST_FOUR_STREAMS "Include four 1080p channels in model replay tests" OFF)
 if(UNIVISION_TEST_FOUR_STREAMS AND NOT UNIVISION_TEST_REPLAY)
   message(FATAL_ERROR "Four-stream tests require UNIVISION_TEST_REPLAY=ON")

@@ -3,6 +3,7 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 if(UNIVISION_BUILD_TESTS)
+  option(UNIVISION_TEST_REPLAY "Run model-backed detection and replay tests" OFF)
   univision_test(univision_log_test log common/log/log_test.cc common/log/macro_test.cc)
   if(NOT UNIVISION_LOG_ONLY)
     add_subdirectory(camera)

@@ -36,7 +36,7 @@
 
 - [如何发现输入张量绑反](../../docs/notes/media/tensor-bindings.md)适用静态 FP32，2026-12-22 核对，动态形状需另验。
 
-- [二维图像裁剪的行跨度](../../docs/notes/media/image-stride.md)适用交错三通道主机图像，2026-12-22 核对。多平面布局需逐面计算。
+- [二维图像裁剪的行跨度](../../docs/notes/media/image-stride.md)适用交错三通道主机图像，2026-12-22 核对。多平面布局需逐面计算，插值规则随 OpenCV 版本复核。
 
 - [多路回放的吞吐量](../../docs/notes/media/replay-throughput.md)适用按需解码的多通道文件，2026-12-22 核对。定频输入需另查队列。
 
