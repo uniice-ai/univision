@@ -257,3 +257,11 @@ Humble 在同一修复分支重建后，CTest 3/3、帧同步与 ONNX 节点回�
 - [采集短测](wiki/camera-soak.md)映射 /dev/video0，1280×720 MJPEG，目标 30 FPS，10 秒内交付 282 帧，首末帧间 29.84 FPS。序号缺口 1，设备拒绝、池耗尽和重连均为 0。
 - 独立程序的第二次实机短测使用相同采集参数、CUDA 12.9、YOLOv8n TensorRT，未启用绘制、保存和推流。进程启动后 10 秒发 SIGINT，正常退出。交付与处理均为 268 帧，窗口 29.87 FPS，队列峰值 1，淘汰 0，设备拒绝和跟踪拒绝均为 0，序号缺口 1。队列等待 P95 为 0.131 ms，接收至本地处理完成 P50/P95/P99 为 10.334/13.841/13.969 ms，未包含传感器曝光和驱动接收前的时延。
 - 两次均未保存或外发画面。序号缺口不能单凭这些计数归因。尚未实测热插拔恢复、1080p、多相机并发和 24 小时稳定性。
+
+## UV-082 至 UV-084 · 预处理与检测组件（2026-12-22）
+
+Linux amd64，断网 univision:dev-cpu-amd64 容器，CMake Release。最小配置关闭 OpenCV 和推理 SDK，CTest 13/13。CPU OpenCV + ONNX Runtime 20/20，RTX 5060 映射 GPU 并启用 CUDA 12.9、TensorRT 和 ONNX Runtime 后 21/21。
+
+- [组件测试](../test/inference/components_test.cc)通过替换引擎、张量处理器和解码器验证不同输出布局。无效有效区和张量长度会在调用引擎前失败。既有回归核对默认网格、NMS 和加载失败后继续使用原模型。
+- [双路回放](../test/pipeline/replay.py)在 RTX 上分别用 ONNX 和 TensorRT 处理 bus.jpg，同一进程显式选择 CPU、CUDA 两种预处理，两路各检出 5 框、4 轨迹。CPU 构建显式选择 cuda 被拒绝。未验证 Jetson 或 RK。
+- univision:ros2-amd64 的 Humble CTest 3/3、帧同步和 ONNX 回放通过。[启动测试](../test/ros2/preprocess.sh)读回两种部署中的 preprocess=cpu。首次测试重复转发 SIGINT，改用 timeout --foreground 后独立节点和组件容器均正常退出。未提供标定文件，出现默认标定缺失提示，未验证相机内参。

@@ -1,4 +1,4 @@
-univision_test(univision_inference_test detection detector_test.cc)
+univision_test(univision_inference_test detection detector_test.cc components_test.cc)
 
 if(UNIVISION_WITH_ONNX)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)

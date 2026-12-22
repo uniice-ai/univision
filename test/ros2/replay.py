@@ -120,7 +120,8 @@ class ReplayTest(unittest.TestCase):
                  'rules: [{type: class_filter, classes: [0]}, '
                  '{type: object_appear}]}}]')
         parameters = {
-            'detection': ['--ros-args', '-p', 'model:=model/yolov8n.onnx'],
+            'detection': ['--ros-args', '-p', 'model:=model/yolov8n.onnx',
+                          '-p', 'preprocess:=cpu'],
             'tracking': ['--ros-args', '-p', f"rules:='{rules}'"],
             'visualization': [],
             'event': [],

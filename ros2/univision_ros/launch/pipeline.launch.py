@@ -40,7 +40,10 @@ def _nodes(context):
             'frame_id': value('frame_id'),
             'camera_info_url': value('camera_info_url'),
         },
-        'Detection': {'model': value('model'), 'backend': value('backend')},
+        'Detection': {
+            'model': value('model'), 'backend': value('backend'),
+            'preprocess': value('preprocess'),
+        },
         'Tracking': {
             'rules': ParameterValue(value('rules'), value_type=str),
             'max_missing': int(value('max_missing')),
@@ -105,6 +108,7 @@ def generate_launch_description():
         'frame_id': 'front_optical',
         'camera_info_url': '',
         'backend': 'onnx',
+        'preprocess': 'auto',
         'sync_mode': 'exact',
         'cache_capacity': '8',
         'timeout_ms': '500',

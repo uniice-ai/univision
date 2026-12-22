@@ -90,8 +90,9 @@ class Channel {
     // 阈值越界或 YAML 类型错误应使启动失败，禁止悄悄使用默认值。
     const float score = node["score_threshold"] ? node["score_threshold"].as<float>() : 0.25f;
     const float iou = node["iou_threshold"] ? node["iou_threshold"].as<float>() : 0.45f;
+    const auto preprocess = node["preprocess"] ? node["preprocess"].as<std::string>() : "auto";
     auto status = detector_.Load(node["backend"].as<std::string>("onnx"),
-                                 node["model"].as<std::string>(), score, iou);
+                                 node["model"].as<std::string>(), score, iou, preprocess);
     if (!status.ok()) throw std::invalid_argument("model load failed");
     for (const auto& output : ReadStreams(node, camera_.width, camera_.height, camera_.fps)) {
       outputs_.push_back({output.source, {output.config.width, output.config.height},

@@ -48,7 +48,7 @@ sha256sum bin/univision lib/*.so* config/*.yaml dataset/images/bus.jpg
 for name in camera directory video replay; do test -s "config/$name.yaml"; done
 config=config/replay.yaml
 if [[ $1 == rtx ]]; then
-  sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/' "$config" >build/rtx.yaml
+  sed 's/backend: onnx/backend: tensorrt/;s/yolov8n.onnx/yolov8n.engine/;s/preprocess: auto/preprocess: cuda/' "$config" >build/rtx.yaml
   config=build/rtx.yaml
   sha256sum model/yolov8n.engine "$config"
 else

@@ -10,6 +10,8 @@ channels:
     file: dataset/images/bus.jpg
     fps: 30
     backend: onnx
+    # 各通道可分别指定 cpu、cuda 或 rga。auto 沿用构建时启用的加速器。
+    preprocess: auto
     score_threshold: 0.25
     max_missing: 30
     iou_threshold: 0.45

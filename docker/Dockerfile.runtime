@@ -13,10 +13,13 @@ RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUNIVISION_BUILD_EX
     cmake --build build -j4 && cp -a /opt/ort/lib/libonnxruntime.so* deploy/univision/lib/
 
 FROM builder AS build-rtx
+ARG RTX_CUDA_ARCHITECTURES="75-real;86-real;89-real;120-real;75-virtual"
 # 由 --build-context nvidia=build/nvidia/sdk/usr 提供目标平台 SDK。
 RUN --mount=type=bind,from=nvidia,target=/opt/nvidia \
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUNIVISION_BUILD_EXAMPLES=OFF \
       -DUNIVISION_WITH_OPENCV=ON -DUNIVISION_WITH_ONNX=ON -DUNIVISION_WITH_TENSORRT=ON \
+      -DUNIVISION_WITH_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="$RTX_CUDA_ARCHITECTURES" \
+      -DCMAKE_CUDA_COMPILER=/opt/nvidia/local/cuda-12.9/bin/nvcc \
       -DCUDAToolkit_ROOT=/opt/nvidia/local/cuda-12.9 -DCMAKE_PREFIX_PATH="/opt/ort;/opt/nvidia" && \
     cmake --build build -j4 && cp -a /opt/ort/lib/libonnxruntime.so* \
       /opt/nvidia/lib/x86_64-linux-gnu/libnvinfer.so.10* \

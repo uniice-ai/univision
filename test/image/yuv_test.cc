@@ -112,5 +112,36 @@ TEST(CopyBgr, DrawingOnBgrCanvasCannotOverwriteInput) {
   EXPECT_EQ(frame.buffer->data()[1], 17);
 }
 
+TEST(TensorProcessor, AppliesScaleAndFillToBothLayouts) {
+  ImageFrame frame;
+  frame.width = 2;
+  frame.height = 1;
+  frame.format = PixelFormat::kBgr8;
+  frame.planes = {{0, 6, 6}};
+  auto buffer = std::make_shared<core::Buffer>(6);
+  for (int i = 0; i < 6; ++i) buffer->data()[i] = 2 * (i + 1);
+  frame.buffer = buffer;
+
+  // 目标画布多出的一行位于下方，填充色与原始像素使用相同缩放因子。
+  const auto cpu = MakeTensorProcessor("cpu");
+  const auto chw = cpu->Prepare(frame, 2, 2, {18, 0.5f, true});
+  const auto hwc = cpu->Prepare(frame, 2, 2, {18, 0.5f, false});
+  EXPECT_EQ(chw.rgb, (std::vector<float>{3, 6, 9, 9, 2, 5, 9, 9, 1, 4, 9, 9}));
+  EXPECT_EQ(hwc.rgb, (std::vector<float>{3, 2, 1, 6, 5, 4, 9, 9, 9, 9, 9, 9}));
+}
+
+TEST(TensorProcessor, RejectsUnknownBackendAndInvalidScale) {
+  EXPECT_THROW(MakeTensorProcessor(""), std::invalid_argument);
+  EXPECT_THROW(MakeTensorProcessor("gpu"), std::invalid_argument);
+  const auto frame = MakeFrame(PixelFormat::kNv12);
+  const auto cpu = MakeTensorProcessor("cpu");
+  for (float scale : {0.f, -1.f, std::numeric_limits<float>::infinity(),
+                      std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::max()}) {
+    EXPECT_THROW(cpu->Prepare(frame, kWidth, kHeight, {114, scale, true}),
+                 std::invalid_argument);
+  }
+}
+
 }  // namespace
 }  // namespace uniice::vision::image

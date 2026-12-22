@@ -28,7 +28,7 @@ docker run --rm --gpus all --name univision_test_rtx_amd64 \
     deploy/univision/test/vision_benchmark dataset/images/bus.jpg model/yolov8n.engine tensorrt 10 100'
 ```
 
-默认用 CPU 预处理。上例为 RTX 5060 显式启用 CUDA 内核，其他设备需按计算能力修改架构值。内核融合缩放、填充和归一化，回传主机张量后才释放输入。启用 NVENC 时为 Docker 添加 `-e NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`。不同配置写入相同的 deploy 目录，切换构建树后须清理并重建该树的目标，避免混用库。需要并行对照时用独立工作区。
+CPU 镜像默认用 CPU，启用 CUDA 时默认用 CUDA。可通过[通道配置](image.md)固定实现。上例为 RTX 5060 显式启用 CUDA 内核，其他设备需按计算能力修改架构值。内核融合缩放、填充和归一化，回传主机张量后才释放输入。启用 NVENC 时为 Docker 添加 `-e NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`。不同配置写入相同的 deploy 目录，切换构建树后须清理并重建该树的目标，避免混用库。需要并行对照时用独立工作区。
 
 ## 生产镜像
 
@@ -44,6 +44,8 @@ docker run --rm --network none --name univision_test_cpu_amd64 \
   -v "$PWD/model:/deploy/univision/model:ro" \
   univision:prod-cpu-amd64 config/replay.yaml
 ```
+
+RTX 发布镜像同时编入 CPU 与 CUDA 张量预处理。默认构建包含 75、86、89、120 的设备代码和 75 的 PTX，可用 `--build-arg RTX_CUDA_ARCHITECTURES=120` 仅面向 RTX 5060 所用架构构建。其他架构仍需自行复验。
 
 容器 UID 为 10001。上述快照写在临时文件系统中，退出即删除。RTX 测试需要增加 `--gpus all`，改用 RTX 镜像并将 build/rtx.yaml 只读挂到 /deploy/univision/config/replay.yaml。默认 CMD 仅验证日志配置。实际服务需显式传入通道配置，并挂载只读模型和对应设备。回退时同时恢复原镜像、模型与配置。
 
