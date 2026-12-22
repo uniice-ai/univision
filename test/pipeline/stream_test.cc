@@ -8,8 +8,9 @@
 
 #include <atomic>
 #include <cerrno>
-#include <cmath>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -62,23 +63,48 @@ bool WaitForServer(const char* host, bool expected) {
   return false;
 }
 
-// 解码后的亮度允许 H.264、H.265 有损误差，重连前后用不同灰度排除缓存旧帧。
-bool ReadLevel(const std::string& url, cv::Size size, int level) {
+// 用小块黑白像素写入生产序号。读取块中心，避开有损压缩引起的边缘失真。
+constexpr int kBits = 24;
+constexpr int kBlock = 16;
+
+cv::Mat MakeFrame(cv::Size size, int level, int sequence) {
+  cv::Mat frame(size, CV_8UC3, cv::Scalar::all(level));
+  for (int bit = 0; bit < kBits; ++bit) {
+    auto block = frame(cv::Rect(bit * kBlock, 0, kBlock, kBlock));
+    block.setTo(cv::Scalar::all((sequence >> bit) & 1 ? 240 : 16));
+  }
+  return frame;
+}
+
+// 队列允许丢旧帧，因此要求序号单调递增，允许跳号。
+void VerifySequence(const std::string& url, cv::Size size, int level,
+                    int* previous) {
   const auto deadline = Clock::now() + 30s;
   do {
     cv::VideoCapture reader(url, cv::CAP_FFMPEG);
     cv::Mat frame;
+    int count = 0;
     while (Clock::now() < deadline && reader.read(frame)) {
-      if (frame.size() == size && frame.type() == CV_8UC3 &&
-          std::abs(cv::mean(frame)[0] - level) < 12) return true;
+      ASSERT_EQ(frame.size(), size);
+      ASSERT_EQ(frame.type(), CV_8UC3);
+      if (std::abs(cv::mean(frame)[0] - level) >= 12) continue;
+      int sequence = 0;
+      for (int bit = 0; bit < kBits; ++bit) {
+        const cv::Rect center(bit * kBlock + 4, 4, 8, 8);
+        if (cv::mean(frame(center))[0] > 128) sequence |= 1 << bit;
+      }
+      ASSERT_GT(sequence, *previous);
+      std::cout << "level=" << level << " sequence=" << sequence << std::endl;
+      *previous = sequence;
+      if (++count == 3) return;
     }
     std::this_thread::sleep_for(500ms);
   } while (Clock::now() < deadline);
-  return false;
+  FAIL() << "No fresh frames at level " << level;
 }
 
 // 每次重连都从探测结束后的首个关键帧开始独立计时，RTSP 新会话允许重置时间戳。
-void VerifyTiming(const std::string& url, cv::Size size, bool hevc) {
+void VerifyTiming(const std::string& url, cv::Size size, bool hevc, int gop) {
   AVFormatContext* context = avformat_alloc_context();
   ASSERT_NE(context, nullptr);
   auto deadline = Clock::now() + 12s;
@@ -115,12 +141,12 @@ void VerifyTiming(const std::string& url, cv::Size size, bool hevc) {
   int frames = 0;
   int64_t first = 0;
   int64_t previous = 0;
-  while (keyframes < 3 && frames <= 30) {
+  while (keyframes < 3 && frames <= 2 * gop) {
     auto* packet = input.packet;
     av_packet_unref(packet);
     ASSERT_GE(av_read_frame(context, packet), 0);
     if (packet->flags & AV_PKT_FLAG_KEY) {
-      ASSERT_EQ(frames, keyframes * 15);
+      ASSERT_EQ(frames, keyframes * gop);
       ++keyframes;
     }
     if (keyframes == 0) continue;
@@ -136,7 +162,8 @@ void VerifyTiming(const std::string& url, cv::Size size, bool hevc) {
   ASSERT_EQ(keyframes, 3);
   const double seconds = (previous - first) * av_q2d(stream->time_base);
   const double fps = (frames - 1) / seconds;
-  std::cout << (hevc ? "HEVC " : "H264 ") << size << " GOP=15 frames=" << frames
+  std::cout << (hevc ? "HEVC " : "H264 ") << size << " GOP=" << gop
+            << " frames=" << frames
             << " pts_span_s=" << seconds << " fps=" << fps << std::endl;
   EXPECT_NEAR(fps, 15.0, 1.0);
 }
@@ -148,17 +175,37 @@ TEST_P(StreamIntegration, ReconnectsAfterMediaServerRestart) {
   const char* host = std::getenv("UNIVISION_TEST_MEDIAMTX_HOST");
   if (!host || !*host) GTEST_SKIP() << "requires a disposable MediaMTX server";
   ASSERT_TRUE(WaitForServer(host, true));
-  const std::string url = std::string("rtsp://") + host + ":8554/univision/test";
   const auto size = GetParam();
-  const char* encoder = std::getenv("UNIVISION_TEST_ENCODER");
-  const bool hevc = encoder && std::string(encoder) == "hevc_nvenc";
-  Stream publisher(url, size.width, size.height, 15, encoder ? encoder : "x264enc");
+  const char* selected = std::getenv("UNIVISION_TEST_ENCODER");
+  const std::string encoder = selected ? selected : "x264enc";
+  const bool hevc = encoder == "hevc_nvenc";
+  const auto id = encoder + "_" + std::to_string(size.height);
+  const auto url = std::string("rtsp://") + host + ":8554/univision/" + id;
+  const bool custom = size.height == 720;
+  const int gop = custom ? 10 : 15;
+  std::unique_ptr<Stream> publisher;
+  if (custom) {
+    StreamConfig config;
+    config.url = url;
+    config.width = size.width;
+    config.height = size.height;
+    config.fps = 15;
+    config.encoder = encoder;
+    config.bitrate_kbps = 1800;
+    config.gop = gop;
+    config.capacity = 2;
+    config.reconnect_interval_ms = 500;
+    publisher = std::make_unique<Stream>(config);
+  } else {
+    publisher = std::make_unique<Stream>(url, size.width, size.height, 15, encoder);
+  }
 
   // 1. 独立生产者持续推送。主线程真实拉流，收到首帧并验证时序后通知外部重启服务。
   std::atomic<int> level{40};
   std::thread producer([&] {
+    int sequence = 0;
     while (const int value = level.load()) {
-      publisher.Push(cv::Mat(size, CV_8UC3, cv::Scalar::all(value)));
+      publisher->Push(MakeFrame(size, value, ++sequence));
       std::this_thread::sleep_for(50ms);
     }
   });
@@ -171,17 +218,18 @@ TEST_P(StreamIntegration, ReconnectsAfterMediaServerRestart) {
     }
   } stop{level, producer};
 
-  ASSERT_TRUE(ReadLevel(url, size, 40));
-  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, size, hevc));
-  std::cout << "UNIVISION_RESTART_READY" << std::endl;
+  int previous = 0;
+  ASSERT_NO_FATAL_FAILURE(VerifySequence(url, size, 40, &previous));
+  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, size, hevc, gop));
+  std::cout << "UNIVISION_RESTART_READY " << id << std::endl;
 
   // 2. 观察真实断开，再恢复同一发布实例并确认新的画面。
   ASSERT_TRUE(WaitForServer(host, false));
   level = 200;
-  std::cout << "UNIVISION_SERVER_DOWN" << std::endl;
+  std::cout << "UNIVISION_SERVER_DOWN " << id << std::endl;
   ASSERT_TRUE(WaitForServer(host, true));
-  ASSERT_TRUE(ReadLevel(url, size, 200));
-  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, size, hevc));
+  ASSERT_NO_FATAL_FAILURE(VerifySequence(url, size, 200, &previous));
+  ASSERT_NO_FATAL_FAILURE(VerifyTiming(url, size, hevc, gop));
 }
 
 INSTANTIATE_TEST_SUITE_P(Resolution, StreamIntegration,

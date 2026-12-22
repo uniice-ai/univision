@@ -134,3 +134,9 @@ test/ros2/stream.sh component
 1. 采集回调记录 ROS 时间并转交只读帧。发布线程独立解码，队列最多两帧，队满时丢弃最旧项，退出时报告 queue_evicted。
 2. 原图、标定及内部图像使用相同的 Header。设备时钟域和纳秒时间保存在 internal/frames 的 key 中。camera_info_url 使用容器内可读的标定文件地址，尺寸不符时按未标定发布。
 3. 在前述 Humble 测试容器编译后执行 `ctest --test-dir build/ros2/build/univision_ros -R camera_node_test --output-on-failure`。该用例用模拟设备和真实的进程内订阅，不打开摄像头。
+
+## 推流参数
+
+Launch 的 `url` 非空才会启动推流节点。用 `stream_source:=raw` 订阅 image_raw，默认 annotated 订阅 image_annotated。通过 `stream_width` 和 `stream_height` 独立指定编码尺寸，均为 0 时跟随输入。其余参数为 stream_fps、stream_encoder、stream_bitrate_kbps、stream_gop、stream_capacity、stream_transport、stream_reconnect、stream_reconnect_interval_ms。直启 stream_node 时去掉 stream_ 前缀。需要同时发布两种来源时，以不同节点名和发布地址另启第二个 stream_node。
+
+例如在已配置的 Launch 命令上追加 `url:=rtsp://media:8554/front/annotated stream_width:=1280 stream_height:=720 stream_fps:=15 stream_gop:=10 stream_capacity:=2 stream_reconnect_interval_ms:=500`。队列和编码选项见[推流说明](../docs/wiki/pipeline.md)。

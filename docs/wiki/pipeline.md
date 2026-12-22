@@ -48,3 +48,36 @@ events:
 ### 轨迹保留
 
 每路独立设置 `max_missing`，默认允许漏检 30 帧，设为 0 表示首次漏检立即移除。按帧序号差计算，队列淘汰的帧也计入。轨迹标识由相机、会话和 ID 共同确定。例见[双路隔离测试](../../test/analytics/analytics_test.cc)。上限为 2 时，第 1 帧建轨，第 4 帧重新观测可保留原 ID。若第 4 帧仍未观测到目标，则输出一次移除记录。
+
+### 独立推流配置
+
+旧版 `rtsp` 和 `encoder` 字段继续采用通道尺寸与帧率。需要单独控制编码时，在通道下改用 `stream` 映射。双路输出使用 `streams` 列表。三种写法互斥。以下配置放在同一相机条目内，仅在明确需要对外发布画面时启用。
+
+```yaml
+streams:
+  - source: raw
+    encoder: {backend: auto, codec: h264, width: 640, height: 360, fps: 15}
+    rtsp: {url: "rtsp://media:8554/front/raw"}
+  - enabled: true
+    source: annotated
+    encoder:
+      backend: x264enc
+      codec: h264
+      width: 1280
+      height: 720
+      fps: 25
+      bitrate_kbps: 2500
+      gop: 25
+    rtsp:
+      enabled: true
+      url: rtsp://media:8554/front/annotated
+      transport: tcp
+      reconnect: true
+      reconnect_interval_ms: 3000
+    queue: {capacity: 3, overflow_policy: drop_oldest}
+```
+
+1. 未配置输出时不创建编码会话。raw 为参与当前处理的未标注图像，仍受感知处理速度限制。annotated 与快照共用绘制结果。单通道中每种来源最多配置一路，地址不能重复。
+2. 新配置默认使用 1280×720、25 FPS，帧率是发送上限，不会补帧。宽高必须是正偶数。auto 选择 x264enc。RTX 可指定 h264_nvenc 或 hevc_nvenc，后者对应 h265。显式指定编码器时不自动切换后端。
+3. 码率单位为 kbit/s。gop 为帧数，0 表示按帧率取一秒。软件 x264 和 RTX NVENC 使用上述参数。Jetson 与 RK 插件仍使用板端默认码率和关键帧策略。
+4. 传输可选 tcp、udp。队列容量 1 至 64，满时淘汰最旧项。重连间隔为 0 时采用 1 至 30 秒指数退避，正数为固定毫秒数。关闭重连后，网络故障将终止该输出并释放队列，其他输出继续处理。

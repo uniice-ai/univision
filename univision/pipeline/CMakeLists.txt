@@ -6,6 +6,7 @@ univision_library(pipeline
   diagnostics/window.cc
   visualization/options.cc
   visualization/render.cc
+  stream/options.cc
   stream/gstreamer.cc)
 target_link_libraries(univision_pipeline
   PUBLIC univision::analytics ${OpenCV_LIBS}
