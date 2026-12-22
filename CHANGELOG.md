@@ -9,6 +9,9 @@ Add:
 2. 增加双路断流恢复测试，检查停服期间的检测序号和重连后的两路画面。
 3. 将 MediaMTX v1.21.3 源码迁至 media_server/mediamtx，部署和测试共用仓库内配置。
 
+Fix:
+1. 修复 Jetson 和 RK 编码器忽略目标码率和 GOP 的问题，统一示例中的媒体服务名。
+
 Docs:
 1. 补充[双路推流验证结果与复现步骤](docs/validation.md)。
 2. 增加 [MediaMTX 启动与源码恢复说明](media_server/README.md)。

@@ -4,8 +4,27 @@
 
 #include <gtest/gtest.h>
 
+#include "univision/pipeline/stream/encoder_chain.h"
+
 namespace uniice::vision::pipeline {
 namespace {
+
+TEST(StreamOptions, TranslateHardwareEncoderUnitsWithoutPlugins) {
+  for (const std::string codec : {"h264", "h265"}) {
+    for (const std::string prefix : {"mpp", "nvv4l2"}) {
+      const auto backend = prefix + codec + "enc";
+      const auto channel = YAML::Load(
+          "stream: {rtsp: {url: rtsp://media/a}, encoder: {backend: " +
+          backend + ", codec: " + codec + ", bitrate_kbps: 1801, gop: 17}}");
+      const auto streams = ReadStreams(channel, 640, 480, 30);
+      ASSERT_EQ(streams.size(), 1u);
+      const auto chain = internal::EncoderChain(streams.front().config);
+      const auto expected = prefix == "mpp" ? " bps=1801000 gop=17"
+                                           : " bitrate=1801000 iframeinterval=17";
+      EXPECT_NE(chain.find(backend + expected), std::string::npos) << chain;
+    }
+  }
+}
 
 TEST(StreamOptions, SeparateRawAndAnnotatedOutputs) {
   auto outputs = ReadStreams(YAML::Load(R"(
