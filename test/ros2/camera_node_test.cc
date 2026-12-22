@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -31,6 +32,10 @@ struct CameraNodeProbe {
     return node.replay_timer_ && node.replay_timer_->is_canceled();
   }
 
+  static bool HasCaptureDiagnostics(const CameraNode& node) {
+    return node.diagnostic_timer_ || node.diagnostics_;
+  }
+
   static std::array<rclcpp::QoS, 3> PublisherQos(const CameraNode& node) {
     return {node.raw_->get_actual_qos(), node.info_->get_actual_qos(),
             node.frames_->get_actual_qos()};
@@ -44,6 +49,9 @@ using namespace std::chrono_literals;
 struct Source {
   camera::CameraConfig config;
   camera::ICamera::FrameCallback deliver;
+  std::vector<core::FrameConstPtr> startup;
+  camera::CameraStatus state = camera::CameraStatus::kClosed;
+  camera::CameraStats stats{};
   int closes = 0;
   int opens = 0;
 };
@@ -55,34 +63,35 @@ class FakeCamera final : public camera::ICamera {
   core::Status Open(const camera::CameraConfig& config) override {
     ++source_.opens;
     source_.config = config;
-    state_ = camera::CameraStatus::kOpened;
+    source_.state = camera::CameraStatus::kOpened;
     return {};
   }
 
   core::Status Start(FrameCallback callback) override {
     source_.deliver = std::move(callback);
-    state_ = camera::CameraStatus::kStreaming;
+    source_.state = camera::CameraStatus::kStreaming;
+    for (const auto& frame : source_.startup) source_.deliver(frame);
     return {};
   }
 
   core::Status Stop() override {
     source_.deliver = {};
-    state_ = camera::CameraStatus::kOpened;
+    source_.state = camera::CameraStatus::kOpened;
     return {};
   }
 
   core::Status Close() override {
     Stop();
     ++source_.closes;
-    state_ = camera::CameraStatus::kClosed;
+    source_.state = camera::CameraStatus::kClosed;
     return {};
   }
 
-  camera::CameraStatus GetStatus() const override { return state_; }
+  camera::CameraStatus GetStatus() const override { return source_.state; }
+  camera::CameraStats GetStats() const override { return source_.stats; }
 
  private:
   Source& source_;
-  camera::CameraStatus state_ = camera::CameraStatus::kClosed;
 };
 
 std::shared_ptr<core::ImageFrame> MakeFrame() {
@@ -138,6 +147,83 @@ TEST_F(CameraInputTest, OptionalControlsPreserveZeroAndSignedGain) {
   }
 }
 
+TEST_F(CameraInputTest, ReportsCaptureFailuresAndRecoveryWithoutNewFrames) {
+  // 1. Start 同步送入三帧，发布线程启动前容量为二的队列必定淘汰一帧。
+  Source source;
+  auto invalid = MakeFrame();
+  invalid->planes.front().size = 1;
+  source.startup = {MakeFrame(), invalid, MakeFrame()};
+  source.stats.delivered = 3;
+  source.stats.invalid_frames = 4;
+  source.stats.invalid_sequence = 5;
+  source.stats.pool_exhausted = 6;
+  source.stats.disconnects = 1;
+  source.stats.session_id = 3;
+  rclcpp::NodeOptions options;
+  options.use_intra_process_comms(true);
+  options.parameter_overrides({rclcpp::Parameter("camera_id", 7),
+                               rclcpp::Parameter("frame_id", "test_optical")});
+  auto publisher = std::make_shared<CameraNode>(
+      options, std::make_unique<FakeCamera>(source));
+
+  // 2. 模拟设备断流。通过真实订阅验证诊断不依赖新图像或图像订阅者。
+  using Array = diagnostic_msgs::msg::DiagnosticArray;
+  using Status = diagnostic_msgs::msg::DiagnosticStatus;
+  auto listener = std::make_shared<rclcpp::Node>("capture_listener", options);
+  auto received = std::make_shared<Status>();
+  auto subscription = listener->create_subscription<Array>(
+      "/diagnostics", rclcpp::QoS(10), [received](Array::ConstSharedPtr message) {
+        for (const auto& status : message->status) {
+          if (status.name == "univision/capture/7") *received = status;
+        }
+      });
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(listener);
+  executor.add_node(publisher);
+  const auto wait_for = [&](const std::string& state) {
+    const auto deadline = std::chrono::steady_clock::now() + 4s;
+    while (received->message != state && std::chrono::steady_clock::now() < deadline) {
+      executor.spin_once(50ms);
+    }
+    return received->message == state;
+  };
+  source.state = camera::CameraStatus::kRecovering;
+  ASSERT_TRUE(wait_for("recovering"));
+  EXPECT_EQ(received->level, Status::WARN);
+  EXPECT_EQ(received->hardware_id, "test_optical");
+  source.state = camera::CameraStatus::kError;
+  ASSERT_TRUE(wait_for("error"));
+  EXPECT_EQ(received->level, Status::ERROR);
+
+  // 3. 恢复后状态回到正常，同时保留之前的采集故障和发布淘汰计数。
+  source.state = camera::CameraStatus::kStreaming;
+  source.stats.session_id = 4;
+  source.stats.reconnects = 1;
+  source.stats.last_recovery_ms = 125;
+  ASSERT_TRUE(wait_for("streaming"));
+  EXPECT_EQ(received->level, Status::OK);
+  std::map<std::string, std::string> values;
+  for (const auto& entry : received->values) {
+    EXPECT_TRUE(values.emplace(entry.key, entry.value).second);
+  }
+  EXPECT_EQ(values["session_id"], "4");
+  EXPECT_EQ(values["delivered"], "3");
+  EXPECT_EQ(values["invalid_frames"], "4");
+  EXPECT_EQ(values["invalid_sequence"], "5");
+  EXPECT_EQ(values["pool_exhausted"], "6");
+  EXPECT_EQ(values["disconnects"], "1");
+  EXPECT_EQ(values["reconnects"], "1");
+  EXPECT_EQ(values["last_recovery_ms"], "125");
+  EXPECT_EQ(values["queue_size"], "0");
+  EXPECT_EQ(values["queue_high_watermark"], "2");
+  EXPECT_EQ(values["queue_evicted"], "1");
+  EXPECT_EQ(values["publish_errors"], "1");
+  executor.remove_node(publisher);
+  publisher.reset();
+  EXPECT_EQ(source.closes, 1);
+  EXPECT_FALSE(source.deliver);
+}
+
 TEST_F(CameraInputTest, DirectoryPublishesTopLevelImagesOnceAfterDiscovery) {
   // 1. 构建独立测试目录，写入顺序与文件名顺序相反，子目录图片不得参与。
   char path[] = "/tmp/univision-images-XXXXXX";
@@ -182,6 +268,7 @@ TEST_F(CameraInputTest, DirectoryPublishesTopLevelImagesOnceAfterDiscovery) {
   auto publisher = std::make_shared<CameraNode>(
       options, std::make_unique<FakeCamera>(source));
   EXPECT_EQ(source.opens, 0);
+  EXPECT_FALSE(CameraNodeProbe::HasCaptureDiagnostics(*publisher));
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(publisher);
   auto deadline = std::chrono::steady_clock::now() + 250ms;

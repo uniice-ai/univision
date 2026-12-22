@@ -21,7 +21,9 @@ TEST(CoreStorage, RejectsZeroDimensions) {
 
 TEST(BoundedQueueTest, DropsOldestAndDrainsOnStop) {
   BoundedQueue<int> queue(2);
+  EXPECT_EQ(queue.high_watermark(), 0u);
   EXPECT_EQ(queue.Push(1), PushResult::kAccepted);
+  EXPECT_EQ(queue.high_watermark(), 1u);
   EXPECT_EQ(queue.Push(2), PushResult::kAccepted);
   EXPECT_EQ(queue.Push(3), PushResult::kDroppedOldest);
   EXPECT_EQ(queue.size(), 2u);
@@ -30,6 +32,7 @@ TEST(BoundedQueueTest, DropsOldestAndDrainsOnStop) {
   EXPECT_EQ(queue.Push(4), PushResult::kStopped);
   EXPECT_EQ(queue.WaitPop(), 2);
   EXPECT_EQ(queue.WaitPop(), 3);
+  EXPECT_EQ(queue.high_watermark(), 2u);
   EXPECT_FALSE(queue.WaitPop());
 }
 

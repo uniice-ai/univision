@@ -1,10 +1,14 @@
 #include "univision/camera/camera.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <future>
+#include <initializer_list>
 #include <memory>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "univision/camera/source.h"
@@ -13,6 +17,119 @@ namespace uniice::vision::camera {
 namespace {
 
 using namespace std::chrono_literals;
+
+// 按固定顺序模拟采集结果。无新动作时保持连接，不制造额外的断流。
+class ScriptedSource final : public internal::Source {
+ public:
+  enum class Step { kFrame, kBadFrame, kBadSequence, kNoBuffer, kDisconnect, kWait };
+
+  explicit ScriptedSource(std::initializer_list<Step> steps) : steps_(steps) {}
+
+  core::Status Configure(const CameraConfig&) override { return {}; }
+  bool StreamOn() override {
+    paused = false;
+    return true;
+  }
+  void Reset() override {}
+
+  bool Read(std::uint64_t session, core::FrameConstPtr* frame) override {
+    if (paused || cursor_ == steps_.size()) {
+      std::this_thread::sleep_for(1ms);
+      return true;
+    }
+    switch (steps_[cursor_++]) {
+      case Step::kBadFrame: Reject(internal::Rejection::kInvalidFrame); break;
+      case Step::kBadSequence: Reject(internal::Rejection::kInvalidSequence); break;
+      case Step::kNoBuffer: Reject(internal::Rejection::kPoolExhausted); break;
+      case Step::kDisconnect: return false;
+      case Step::kWait:
+        paused = true;
+        waiting.set_value();
+        break;
+      case Step::kFrame: {
+        auto image = std::make_shared<core::ImageFrame>();
+        image->key.session_id = session;
+        *frame = std::move(image);
+        break;
+      }
+    }
+    return true;
+  }
+
+  std::promise<void> waiting;
+  std::atomic<bool> paused{false};
+
+ private:
+  std::vector<Step> steps_;
+  std::size_t cursor_ = 0;
+};
+
+using Step = ScriptedSource::Step;
+
+TEST(CameraTest, CountsRejectionsAndRecoversOnlyOnFirstDeliveredFrame) {
+  // 1. 一次中断包含两次尝试，首次重开无可交付帧即再次断开。
+  std::promise<CameraStats> recovered;
+  auto ready = recovered.get_future();
+  auto source = std::make_unique<ScriptedSource>(std::initializer_list<Step>{
+      Step::kFrame, Step::kDisconnect, Step::kBadFrame, Step::kDisconnect,
+      Step::kNoBuffer, Step::kBadSequence, Step::kBadFrame, Step::kWait,
+      Step::kFrame});
+  auto* control = source.get();
+  auto waiting = control->waiting.get_future();
+  auto camera = internal::MakeCamera(std::move(source));
+  ASSERT_TRUE(camera->Open({}).ok());
+  ASSERT_TRUE(camera->Start([&](auto frame) {
+    if (frame->key.session_id == 3) recovered.set_value(camera->GetStats());
+  }).ok());
+
+  // 2. 另一线程在重开后、首帧前读取快照，尚不能宣布恢复。
+  ASSERT_EQ(waiting.wait_for(3s), std::future_status::ready);
+  const auto pending = camera->GetStats();
+  EXPECT_EQ(camera->GetStatus(), CameraStatus::kRecovering);
+  EXPECT_EQ(pending.session_id, 3u);
+  EXPECT_EQ(pending.delivered, 1u);
+  EXPECT_EQ(pending.invalid_frames, 2u);
+  EXPECT_EQ(pending.invalid_sequence, 1u);
+  EXPECT_EQ(pending.pool_exhausted, 1u);
+  EXPECT_EQ(pending.disconnects, 1u);
+  EXPECT_EQ(pending.reconnects, 0u);
+  control->paused = false;
+
+  // 3. 回调也可安全读取快照，恢复时间必须包含两次 250 ms 重试退避。
+  ASSERT_EQ(ready.wait_for(3s), std::future_status::ready);
+  const auto stats = ready.get();
+  EXPECT_EQ(camera->GetStatus(), CameraStatus::kStreaming);
+  EXPECT_EQ(stats.delivered, 2u);
+  EXPECT_EQ(stats.disconnects, 1u);
+  EXPECT_EQ(stats.reconnects, 1u);
+  EXPECT_GE(stats.last_recovery_ms, 500u);
+  EXPECT_TRUE(camera->Close().ok());
+  EXPECT_EQ(camera->GetStats().delivered, 2u);
+}
+
+TEST(CameraTest, StopCancelsRecoveryAndRestartKeepsLifetimeCounters) {
+  std::promise<void> delivered;
+  auto ready = delivered.get_future();
+  auto source = std::make_unique<ScriptedSource>(std::initializer_list<Step>{
+      Step::kDisconnect, Step::kWait, Step::kFrame});
+  auto* control = source.get();
+  auto waiting = control->waiting.get_future();
+  auto camera = internal::MakeCamera(std::move(source));
+  ASSERT_TRUE(camera->Open({}).ok());
+  ASSERT_TRUE(camera->Start([](auto) {}).ok());
+  ASSERT_EQ(waiting.wait_for(3s), std::future_status::ready);
+  ASSERT_EQ(camera->GetStatus(), CameraStatus::kRecovering);
+  ASSERT_TRUE(camera->Stop().ok());
+  ASSERT_TRUE(camera->Start([&](auto) { delivered.set_value(); }).ok());
+  ASSERT_EQ(ready.wait_for(3s), std::future_status::ready);
+  EXPECT_TRUE(camera->Stop().ok());
+  const auto stats = camera->GetStats();
+  EXPECT_EQ(stats.session_id, 3u);
+  EXPECT_EQ(stats.delivered, 1u);
+  EXPECT_EQ(stats.disconnects, 1u);
+  EXPECT_EQ(stats.reconnects, 0u);
+  EXPECT_EQ(stats.last_recovery_ms, 0u);
+}
 
 // 每次建连只提供一帧后断流，新会话复用同一驱动序号。
 class DisconnectingSource final : public internal::Source {

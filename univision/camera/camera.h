@@ -24,6 +24,18 @@ struct CameraConfig {
 
 enum class CameraStatus { kClosed, kOpened, kStreaming, kRecovering, kError };
 
+// 同一实例跨 Stop、Close 累计。一次断流期间可多次尝试，首个有效帧才算恢复。
+struct CameraStats {
+  std::uint64_t delivered = 0;
+  std::uint64_t invalid_frames = 0;
+  std::uint64_t invalid_sequence = 0;
+  std::uint64_t pool_exhausted = 0;
+  std::uint64_t disconnects = 0;
+  std::uint64_t reconnects = 0;
+  std::uint64_t last_recovery_ms = 0;
+  std::uint64_t session_id = 0;
+};
+
 // 每台设备由一个实例独占，控制操作由同一外部线程串行调用。
 // 回调在该设备的采集线程执行，只应转交帧，不可调用控制操作或销毁实例。
 class ICamera {
@@ -35,6 +47,8 @@ class ICamera {
   virtual core::Status Stop() = 0;
   virtual core::Status Close() = 0;
   virtual CameraStatus GetStatus() const = 0;
+  // 可从其他线程或帧回调读取快照，未实现统计的外部相机返回全零。
+  virtual CameraStats GetStats() const { return {}; }
 };
 
 std::unique_ptr<ICamera> MakeV4L2Camera();

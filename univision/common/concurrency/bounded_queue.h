@@ -37,6 +37,7 @@ class BoundedQueue {
       }
       slots_[(head_ + size_) % slots_.size()].emplace(std::move(item));
       ++size_;
+      if (size_ > high_watermark_) high_watermark_ = size_;
     }
     ready_.notify_one();
     return retired ? PushResult::kDroppedOldest : PushResult::kAccepted;
@@ -75,6 +76,12 @@ class BoundedQueue {
     return size_;
   }
 
+  // 在入队临界区更新，避免消费者先于采样线程取走瞬时峰值。
+  std::size_t high_watermark() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return high_watermark_;
+  }
+
  private:
   void Advance() {
     slots_[head_].reset();
@@ -87,6 +94,7 @@ class BoundedQueue {
   std::vector<std::optional<T>> slots_;
   std::size_t head_ = 0;
   std::size_t size_ = 0;
+  std::size_t high_watermark_ = 0;
   bool stopped_ = false;
 };
 

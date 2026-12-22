@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <diagnostic_msgs/msg/diagnostic_status.hpp>
+#include <diagnostic_msgs/msg/key_value.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "conversions.h"
@@ -94,6 +96,13 @@ CameraNode::CameraNode(const rclcpp::NodeOptions& options,
   config.fps = fps;
   config.format = format == "mjpeg" ? core::PixelFormat::kMjpeg
                                      : core::PixelFormat::kYuyv;
+  // 5. 独立墙钟定时器在设备断流时仍能汇报诊断。先创建 ROS 资源，
+  // 避免工作线程启动后因构造失败而遗留无法回收的线程。
+  diagnostic_name_ = "univision/capture/" + std::to_string(id);
+  diagnostics_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
+      "/diagnostics", rclcpp::QoS(10));
+  diagnostic_timer_ = create_wall_timer(
+      std::chrono::seconds(1), [this] { PublishDiagnostics(); });
   auto status = camera_->Open(config);
   if (!status.ok()) throw std::runtime_error(status.message);
   try {
@@ -117,10 +126,65 @@ CameraNode::~CameraNode() {
     replay_timer_->cancel();
     return;
   }
-  // 先停止生产，再排空队列。等待发布线程退出后才能释放 ROS 发布端。
+  // 先取消诊断采样，再停止生产、排空队列并等待发布线程退出。
+  diagnostic_timer_->cancel();
   camera_->Close();
   pending_.Stop();
   worker_.join();
+}
+
+void CameraNode::PublishDiagnostics() {
+  using Status = diagnostic_msgs::msg::DiagnosticStatus;
+  diagnostic_msgs::msg::DiagnosticArray message;
+  message.header.stamp = now();
+  auto& status = message.status.emplace_back();
+  status.name = diagnostic_name_;
+  status.hardware_id = frame_id_;
+
+  // 1. 当前状态决定诊断等级，恢复后不因历史断流计数保持告警。
+  switch (camera_->GetStatus()) {
+    case camera::CameraStatus::kStreaming:
+      status.level = Status::OK;
+      status.message = "streaming";
+      break;
+    case camera::CameraStatus::kRecovering:
+      status.level = Status::WARN;
+      status.message = "recovering";
+      break;
+    case camera::CameraStatus::kError:
+      status.level = Status::ERROR;
+      status.message = "error";
+      break;
+    case camera::CameraStatus::kOpened:
+      status.level = Status::WARN;
+      status.message = "opened";
+      break;
+    case camera::CameraStatus::kClosed:
+      status.level = Status::ERROR;
+      status.message = "closed";
+      break;
+  }
+
+  // 2. 设备累计计数与发布队列分别采样，无需等待取帧回调或占用图像缓冲。
+  const auto add = [&](const char* key, uint64_t value) {
+    auto& item = status.values.emplace_back();
+    item.key = key;
+    item.value = std::to_string(value);
+  };
+  const auto stats = camera_->GetStats();
+  add("session_id", stats.session_id);
+  add("delivered", stats.delivered);
+  add("invalid_frames", stats.invalid_frames);
+  add("invalid_sequence", stats.invalid_sequence);
+  add("pool_exhausted", stats.pool_exhausted);
+  add("disconnects", stats.disconnects);
+  add("reconnects", stats.reconnects);
+  add("last_recovery_ms", stats.last_recovery_ms);
+  add("queue_size", pending_.size());
+  add("queue_high_watermark", pending_.high_watermark());
+  add("queue_evicted", evicted_.load());
+  add("publish_errors", publish_errors_.load());
+  diagnostics_->publish(message);
 }
 
 void CameraNode::ReplayNext() {
@@ -155,6 +219,7 @@ void CameraNode::PublishLoop() {
     try {
       Publish(*capture);
     } catch (const std::exception& error) {
+      ++publish_errors_;
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
                            "camera frame rejected: %s", error.what());
     }

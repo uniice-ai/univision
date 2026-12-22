@@ -21,6 +21,7 @@
 #include "univision/detection/detector.h"
 #include "univision/image/opencv.h"
 #include "univision/pipeline/camera_options.h"
+#include "univision/pipeline/diagnostics/capture.h"
 #include "univision/pipeline/diagnostics/window.h"
 #include "univision/pipeline/event/outbox.h"
 #include "univision/pipeline/render.h"
@@ -114,11 +115,11 @@ class Channel {
     if (!stats) return;
     LOG_INFO("camera={} samples={} fps={:.2f} queue_p95_us={} "
              "detect_us_p50_p95_p99={},{},{} total_us_p50_p95_p99={},{},{} "
-             "queue_evicted={} invalid_order={}",
+             "queue_evicted={} invalid_order={} missing_sequence={}",
              camera_.camera_id, stats->count, stats->fps, stats->queue.p95_us,
              stats->inference.p50_us, stats->inference.p95_us,
              stats->inference.p99_us, stats->total.p50_us, stats->total.p95_us,
-             stats->total.p99_us, evicted_.load(), rejected_);
+             stats->total.p99_us, evicted_.load(), rejected_, gaps_.missing());
   }
 
   void Process(const core::ImageFrame& frame) {
@@ -139,6 +140,7 @@ class Channel {
       return;
     }
     ++processed_;
+    gaps_.Observe(key);
     LOG_DEBUG("camera={} session={} seq={} detections={} tracks={} detect_us={}",
               key.camera_id, key.session_id, key.sequence, boxes.size(),
               result.tracks.size(), elapsed.count());
@@ -224,14 +226,25 @@ class Channel {
             ++evicted_;
           }
         }).ok()) throw std::runtime_error("camera start failed");
+    const auto report = [&] {
+      ReportCapture(camera_.camera_id, device->GetStats(), queue.size(),
+                    queue.high_watermark(), evicted_.load());
+    };
+    auto next_report = Clock::now() + 5s;
     // 2. 即使持续断流也定期检查退出信号。
     while (!interrupted && !(events_ && events_->Failed())) {
       if (device->GetStatus() == camera::CameraStatus::kError) {
+        report();
         throw std::runtime_error("capture failed");
       }
       if (auto frame = queue.WaitPopFor(100ms)) Process(**frame);
+      if (Clock::now() >= next_report) {
+        report();
+        next_report = Clock::now() + 5s;
+      }
     }
     device->Close();
+    report();
     queue.Stop();
   }
 
@@ -241,6 +254,7 @@ class Channel {
   EventOutbox* events_;  // Run 持有，所有通道退出后才关闭。
   RenderOptions render_;
   TimingWindow timing_;
+  SequenceGaps gaps_;
   Clock::time_point last_report_{};
   analytics::Engine engine_;
   detection::Detector detector_;

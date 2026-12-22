@@ -1,3 +1,4 @@
+#include "univision/pipeline/diagnostics/capture.h"
 #include "univision/pipeline/diagnostics/window.h"
 
 #include <gtest/gtest.h>
@@ -5,6 +6,27 @@
 namespace uniice::vision::pipeline {
 namespace {
 using namespace std::chrono_literals;
+
+TEST(SequenceGaps, CountsOnlyWithinOneSessionAndKeepsLatestSequence) {
+  SequenceGaps gaps;
+  core::FrameKey key{};
+  key.sequence = 42;
+  gaps.Observe(key);
+  key.sequence = 45;
+  gaps.Observe(key);
+  EXPECT_EQ(gaps.missing(), 2u);
+  key.sequence = 43;
+  gaps.Observe(key);
+  key.sequence = 46;
+  gaps.Observe(key);
+  EXPECT_EQ(gaps.missing(), 2u);
+  ++key.session_id;
+  key.sequence = 99;
+  gaps.Observe(key);
+  key.sequence = 101;
+  gaps.Observe(key);
+  EXPECT_EQ(gaps.missing(), 3u);
+}
 
 TEST(TimingWindow, EmptyAndInvertedClocks) {
   TimingWindow window;

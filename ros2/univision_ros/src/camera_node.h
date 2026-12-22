@@ -11,6 +11,7 @@
 #else
 #include <camera_info_manager/camera_info_manager.h>
 #endif
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
@@ -37,6 +38,7 @@ class CameraNode final : public rclcpp::Node {
   };
 
   void PublishLoop();
+  void PublishDiagnostics();
   void ReplayNext();
   void Publish(const Capture& capture);
 
@@ -47,6 +49,10 @@ class CameraNode final : public rclcpp::Node {
   rclcpp::Publisher<univision_msgs::msg::Frame>::SharedPtr frames_;
   core::BoundedQueue<Capture> pending_{2};
   std::atomic<uint64_t> evicted_{0};
+  std::atomic<uint64_t> publish_errors_{0};
+  std::string diagnostic_name_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;
+  rclcpp::TimerBase::SharedPtr diagnostic_timer_;
   std::unique_ptr<camera::ICamera> camera_;
   std::thread worker_;
   std::unique_ptr<camera::Replay> replay_;
