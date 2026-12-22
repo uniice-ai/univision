@@ -12,6 +12,7 @@
 #include <opencv2/imgproc.hpp>
 #include <yaml-cpp/yaml.h>
 
+#include "univision/analytics/analytics.h"
 #include "univision/camera/camera.h"
 #include "univision/camera/replay.h"
 #include "univision/common/concurrency/bounded_queue.h"

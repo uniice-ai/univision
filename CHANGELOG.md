@@ -7,10 +7,12 @@
 Add:
 1. 增加 V4L2 设备只读枚举，按像素格式报告分辨率和帧率。
 2. 新增 YOLO 检测数据校验、微调、图片与视频推理和静态 ONNX 导出，实验产物保存在 `model/my_train/`。
+3. 将跟踪、事件、绘制和推流拆为独立动态库，支持直接对外部轨迹执行事件规则。
 
 Docs:
 1. 补充[设备能力查询与短测方法](docs/wiki/camera-soak.md)和[720p MJPEG 实测记录](docs/validation.md)。
 2. 补充 [YOLO 需求拆分](docs/req/REQ-0016.md)、[训练与部署指南](univision_yolo/README.md)和 CPU 回放结果。
+3. 增加[模块链接与外部轨迹接入说明](docs/design/DES-0017.md)，补充 ROS 2 启用 ONNX 后的测试环境。
 
 ---
 

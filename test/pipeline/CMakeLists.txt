@@ -1,12 +1,13 @@
 univision_test(univision_pipeline_test pipeline
-  camera_options_test.cc render_test.cc timing_test.cc stream_options_test.cc)
+  camera_options_test.cc render_test.cc timing_test.cc)
+univision_test(univision_stream_options_test stream stream_options_test.cc)
 target_link_libraries(univision_pipeline_test PRIVATE yaml-cpp)
 
 option(UNIVISION_TEST_STREAM "Run external RTSP restart test" OFF)
 if(UNIVISION_TEST_STREAM)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(STREAM_PROBE REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
-  univision_test(univision_stream_test pipeline stream_test.cc)
+  univision_test(univision_stream_test stream stream_test.cc)
   target_link_libraries(univision_stream_test PRIVATE PkgConfig::STREAM_PROBE)
   set_tests_properties(univision_stream_test PROPERTIES TIMEOUT 120)
 endif()

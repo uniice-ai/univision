@@ -1,4 +1,4 @@
-#include "univision/analytics/analytics.h"
+#include "univision/analytics/tracking/tracker.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,18 +6,14 @@
 #include <optional>
 #include <utility>
 
+#include "univision/analytics/tracking/validation.h"
+
 namespace uniice::vision::analytics {
 namespace {
 using core::Detection;
 
 Point Center(const Detection& box) {
   return {box.x + box.width / 2, box.y + box.height / 2};
-}
-
-bool Valid(const Detection& box) {
-  return box.class_id >= 0 && box.score >= 0 && box.score <= 1 &&
-         box.width > 0 && box.height > 0 &&
-         std::isfinite(box.x + box.width) && std::isfinite(box.y + box.height);
 }
 
 double IoU(const Detection& a, const Detection& b) {
@@ -143,18 +139,9 @@ class ByteTracker final : public ITracker {
   Result Update(const core::FrameKey& key,
                 const std::vector<Detection>& boxes) override {
     // 1. 先验序再推进，拒绝的输入不改变任何状态。
-    if (!std::all_of(boxes.begin(), boxes.end(), Valid)) return {};
-    if (previous_) {
-      if (key.camera_id != previous_->camera_id ||
-          key.session_id < previous_->session_id) return {};
-      if (key.session_id > previous_->session_id) {
-        Reset();
-      } else if (key.clock_domain != previous_->clock_domain ||
-                 key.sequence <= previous_->sequence ||
-                 key.timestamp_ns < previous_->timestamp_ns) {
-        return {};
-      }
-    }
+    if (!std::all_of(boxes.begin(), boxes.end(), internal::ValidBox)) return {};
+    if (previous_ && !internal::Advances(*previous_, key)) return {};
+    if (previous_ && key.session_id != previous_->session_id) Reset();
     const uint64_t gap = previous_ ? key.sequence - previous_->sequence : 1;
     previous_ = key;
     std::vector<Detection> predicted;

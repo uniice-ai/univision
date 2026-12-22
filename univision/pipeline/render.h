@@ -5,7 +5,7 @@
 
 #include <opencv2/core.hpp>
 
-#include "univision/analytics/analytics.h"
+#include "univision/analytics/tracking/types.h"
 
 namespace uniice::vision::pipeline {
 

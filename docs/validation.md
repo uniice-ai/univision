@@ -212,3 +212,17 @@ amd64 断网容器 `univision:dev-yolo-cpu-amd64`，Ultralytics 8.3.228、PyTorc
 - 11 项单元测试通过，覆盖数据分组、标注、路径和重复实验名。预训练 YOLOv8n 在 bus.jpg 检出行人。3 帧 MJPEG 输入生成 3 条 JSONL 和非空 MP4。
 - [冒烟脚本](../test/yolo/smoke.sh)用 4 张训练图、2 张验证图，96×96、batch 2、1 轮，生成 best.pt、last.pt 和单类 ONNX。PT 与 ONNX 预测各输出 2 条记录。
 - `univision:prod-cpu-amd64` 挂载导出模型和验证目录，C++ 回放 processed=2、dropped=0、skipped_images=0。合成数据只验证接口。未验证 RTX 训练或真实业务精度。
+
+## 模块独立性与组合回放（2026-12-22）
+
+[UV-069 至 UV-072](req/REQ-0017.md) 在 amd64 容器验证。平台共用 deploy 输出目录，使用独立构建目录，先完成 CPU 测试再构建 RTX。
+
+| 镜像 | 构建与验证 | 结果 |
+| --- | --- | --- |
+| univision:dev-cpu-amd64 | Release、OpenCV、ONNX、双路回放 | CPU CTest 20/20 |
+| univision:dev-cpu-amd64 映射 RTX 5060 | 增加 CUDA 12.9、架构 120、TensorRT | RTX CTest 21/21，含两种后端回放 |
+| univision:ros2-amd64 | Humble、ONNX Runtime 1.20.1，断网安装和回放 | CTest 3/3，同步测试通过，bus.jpg 输出 5 框、4 轨迹、3 事件和 1 张标注图 |
+
+- 跟踪和规则分别只链接对应算法库进行测试。独立规则覆盖外部轨迹、乱序、会话重置和非法快照。
+- 四项 ELF 直接依赖检查通过。将组合库当作跟踪库提交给检查脚本时，脚本检出对跟踪库的依赖并按预期失败。
+- Humble 初次复验未设置外部 ONNX SDK 的库路径，camera_node_test 无法加载 libonnxruntime.so.1。按[更新后的环境设置](../ros2/README.md)复测通过。

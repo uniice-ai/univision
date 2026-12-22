@@ -25,6 +25,7 @@ foreach(node IN ITEMS Camera Detection Tracking Event Visualization Stream Diagn
     EXECUTABLE "${name}_node")
 endforeach()
 install(TARGETS nodes univision_pipeline univision_camera univision_replay univision_analytics
+  univision_tracking univision_event univision_visualization univision_stream
   univision_image univision_detection univision_inference univision_core univision_fault univision_config univision_log
   LIBRARY DESTINATION lib)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})

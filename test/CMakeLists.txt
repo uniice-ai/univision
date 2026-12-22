@@ -62,3 +62,15 @@ if(UNIVISION_BUILD_EXAMPLES AND TARGET univision_inference AND UNIVISION_WITH_TE
       ${ONNX_PARSER} ${TENSORRT_LIBRARY} CUDA::cudart)
   endif()
 endif()
+
+# 直接核对 Linux 产物，防止新增调用把算法库或平台 SDK 带入下游。
+if(UNIVISION_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_READELF)
+  foreach(module IN ITEMS tracking event visualization stream)
+    if(TARGET univision_${module})
+      add_test(NAME dependencies_${module} COMMAND "${CMAKE_COMMAND}"
+        "-DREADELF=${CMAKE_READELF}" "-DMODULE=${module}"
+        "-DLIBRARY=$<TARGET_FILE:univision_${module}>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/module_dependencies.cmake")
+    endif()
+  endforeach()
+endif()
