@@ -67,6 +67,8 @@ bool Inside(const std::vector<Point>& polygon, Point p) {
 struct Memory {
   std::optional<uint64_t> entered;
   std::optional<Point> previous;
+  int last_side = 0;
+  bool touched = false;
   bool exited = false;
 };
 
@@ -75,6 +77,32 @@ struct Condition {
   std::vector<Point> points;
   std::string direction;
   uint64_t threshold = 0;
+
+  bool Crossed(Point p, Memory& mem) const {
+    const Point a = points[0], b = points[1];
+    const double side = Side(a, b, p);
+    const auto previous = std::exchange(mem.previous, p);
+    if (side == 0) {
+      // 1. 落在延长线上不算触线。连续共线点按实际走过的区间判断。
+      const Point start = previous && Side(a, b, *previous) == 0 ? *previous : p;
+      auto overlaps = [](float a, float b, float x, float y) {
+        return std::min(a, b) <= std::max(x, y) &&
+               std::max(a, b) >= std::min(x, y);
+      };
+      mem.touched |= overlaps(a.x, b.x, start.x, p.x) &&
+                     overlaps(a.y, b.y, start.y, p.y);
+      return false;
+    }
+    // 2. 直接跨越时检查运动线段与界线相交；触线后离开时使用真实接触记录。
+    const int prior_side = std::exchange(mem.last_side, side > 0 ? 1 : -1);
+    const bool touched = std::exchange(mem.touched, false);
+    if (!previous || prior_side * side >= 0) return false;
+    const bool intersects = Side(a, b, *previous) == 0
+                                ? touched
+                                : Side(*previous, p, a) * Side(*previous, p, b) <= 0;
+    return intersects &&
+           (direction == "both" || (direction == "positive") == (side > 0));
+  }
 
   bool Evaluate(const Track* track, size_t count, uint64_t now, Memory& mem) const {
     if (type == "object_count") return count >= threshold;
@@ -86,16 +114,7 @@ struct Condition {
     }
     if (type == "object_appear") return true;
     const Point p = track->trajectory.back();
-    if (type == "line_crossing") {
-      // 触线保留上一侧，穿过有限线段才触发。正向表示叉积由负变正。
-      const Point a = points[0], b = points[1];
-      const double side = Side(a, b, p);
-      if (side == 0) return false;
-      auto previous = std::exchange(mem.previous, p);
-      return previous && Side(a, b, *previous) * side < 0 &&
-             Side(*previous, p, a) * Side(*previous, p, b) <= 0 &&
-             (direction == "both" || (direction == "positive") == (side > 0));
-    }
+    if (type == "line_crossing") return Crossed(p, mem);
     if (!Inside(points, p)) {
       if (mem.entered) mem.exited = true;
       mem.entered.reset();
@@ -131,23 +150,50 @@ struct Rule {
            (classes.empty() || classes.count(track.box.class_id));
   }
 
+  void OnGap(uint64_t previous_ns) {
+    for (auto& entry : gates) {
+      auto& gate = entry.second;
+      if (gate.hits < frames) gate.hits = 0;
+      for (size_t i = 0; i < gate.memory.size(); ++i) {
+        auto& mem = gate.memory[i];
+        const auto& condition = conditions[i];
+        // 已确认的滞留仍需观测到离开才解除，未确认的计时不能跨过缺帧。
+        if (gate.hits == frames && condition.type == "region_stay" &&
+            mem.entered && previous_ns - *mem.entered >= condition.threshold) {
+          continue;
+        }
+        mem = {};
+      }
+    }
+  }
+
   void Check(const core::FrameKey& key, const Track* track, size_t count,
              std::vector<Event>& events) {
     const uint64_t target = track ? track->id : 0;
     auto& gate = gates[target];
-    gate.memory.resize(conditions.size());
-    // 1. 所有条件都需要推进独立状态，不能用短路求值。
-    bool hit = all;
-    for (size_t i = 0; i < conditions.size(); ++i) {
-      bool value = conditions[i].Evaluate(track, count, key.timestamp_ns, gate.memory[i]);
-      hit = all ? hit && value : hit || value;
-    }
-    // 2. 持续命中达到阈值时只检查一次冷却。解除后再武装。
-    if (!hit || (track && !Selected(*track))) {
+    // 1. 先筛选轨迹。不合格观测打断空间和时序状态，保留上次触发时间。
+    if (track && !Selected(*track)) {
+      gate.memory.clear();
       gate.hits = 0;
       return;
     }
-    if (gate.hits == frames || ++gate.hits < frames) return;
+    gate.memory.resize(conditions.size());
+    // 2. 分别计算本帧命中和去掉瞬时越线后的持续命中。
+    bool hit = all;
+    bool sustained = all;
+    for (size_t i = 0; i < conditions.size(); ++i) {
+      bool value = conditions[i].Evaluate(track, count, key.timestamp_ns, gate.memory[i]);
+      hit = all ? hit && value : hit || value;
+      if (conditions[i].type == "line_crossing") value = false;
+      sustained = all ? sustained && value : sustained || value;
+    }
+    // 3. 相邻帧可能发生独立的反向越线。瞬时命中只受冷却限制，不锁存。
+    if (!sustained) {
+      gate.hits = 0;
+      if (!hit) return;
+    } else if (gate.hits == frames || ++gate.hits < frames) {
+      return;
+    }
     if (gate.last && key.timestamp_ns - *gate.last < cooldown) return;
     gate.last = key.timestamp_ns;
     events.push_back({key, id, target, name});
@@ -305,12 +351,7 @@ Result Engine::Update(const core::FrameKey& key,
     if (previous && previous->session_id != key.session_id) {
       rule.gates.clear();
     } else if (previous && key.sequence - previous->sequence > 1) {
-      // 跳帧打断连续确认与滞留计时，保留已触发状态和冷却。
-      for (auto& entry : rule.gates) {
-        auto& gate = entry.second;
-        gate.memory.clear();
-        if (gate.hits < rule.frames) gate.hits = 0;
-      }
+      rule.OnGap(previous->timestamp_ns);
     }
     rule.Apply(key, result);
   }
